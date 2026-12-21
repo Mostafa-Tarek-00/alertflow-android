@@ -4,13 +4,12 @@ import android.content.Context
 import io.github.mostafatarek00.alertflow.domain.codec.RuleBundleCodec
 import io.github.mostafatarek00.alertflow.domain.model.Rule
 import io.github.mostafatarek00.alertflow.domain.plugin.RuleTemplate
-import kotlinx.coroutines.Dispatchers
+import io.github.mostafatarek00.alertflow.utils.AtomicFileStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 
@@ -21,16 +20,19 @@ class RuleRepository(private val context: Context) {
     private val _rules = MutableStateFlow<List<Rule>>(emptyList())
     val rules: StateFlow<List<Rule>> = _rules.asStateFlow()
 
+    @Volatile
+    private var loaded = false
+
+    suspend fun ensureLoaded() {
+        if (loaded) return
+        load()
+    }
+
     suspend fun load() {
         mutex.withLock {
-            val loaded = withContext(Dispatchers.IO) {
-                if (!file.exists()) {
-                    emptyList()
-                } else {
-                    RuleBundleCodec.decodeRulesList(file.readText(Charsets.UTF_8))
-                }
-            }
-            _rules.value = loaded
+            val raw = AtomicFileStore.readTextOrNull(file)
+            _rules.value = if (raw.isNullOrBlank()) emptyList() else RuleBundleCodec.decodeRulesList(raw)
+            loaded = true
         }
     }
 
@@ -107,15 +109,13 @@ class RuleRepository(private val context: Context) {
 
     private suspend fun update(transform: (List<Rule>) -> List<Rule>) {
         mutex.withLock {
-            val next = transform(_rules.value)
-            withContext(Dispatchers.IO) {
-                val tmp = File(file.parentFile, "${file.name}.tmp")
-                tmp.writeText(RuleBundleCodec.exportBundle(next), Charsets.UTF_8)
-                if (!tmp.renameTo(file)) {
-                    file.writeText(RuleBundleCodec.exportBundle(next), Charsets.UTF_8)
-                    tmp.delete()
-                }
+            if (!loaded) {
+                val raw = AtomicFileStore.readTextOrNull(file)
+                _rules.value = if (raw.isNullOrBlank()) emptyList() else RuleBundleCodec.decodeRulesList(raw)
+                loaded = true
             }
+            val next = transform(_rules.value)
+            AtomicFileStore.writeTextAtomic(file, RuleBundleCodec.exportBundle(next))
             _rules.value = next
         }
     }

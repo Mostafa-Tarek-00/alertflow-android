@@ -21,9 +21,6 @@ object ShizukuImsParser {
     private val slotHeaderRegex = Regex(
         pattern = """(?i)(?:phoneId|slotId|mPhoneId|ImsPhone|Slot)\s*[:=\[]\s*(\d+)""",
     )
-    private val capLineRegex = Regex(
-        pattern = """(?i)(?:isVolteAvailable|mIsVolteEnabled|Voice\s+over\s+LTE|CAPABILITY_TYPE_VOICE.*WWAN|LTE.*VOICE)\s*[:=]?\s*(true|false|available|unavailable|registered|unregistered)?""",
-    )
 
     fun parseBySlot(rawDump: String): Map<Int, ParsedImsSlotState> {
         if (rawDump.isBlank()) return emptyMap()

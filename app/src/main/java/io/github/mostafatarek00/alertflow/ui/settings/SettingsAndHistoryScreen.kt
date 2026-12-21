@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -31,7 +32,11 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -42,10 +47,13 @@ import io.github.mostafatarek00.alertflow.BuildConfig
 import io.github.mostafatarek00.alertflow.R
 import io.github.mostafatarek00.alertflow.data.AppSettings
 import io.github.mostafatarek00.alertflow.domain.model.AlertEvent
+import io.github.mostafatarek00.alertflow.helpers.DiagnosticDisplayHelper
+import io.github.mostafatarek00.alertflow.helpers.RuleDisplayHelper
 import io.github.mostafatarek00.alertflow.monitor.ShizukuStatus
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import io.github.mostafatarek00.alertflow.ui.components.ConfirmDialog
+import io.github.mostafatarek00.alertflow.utils.DocumentIoUtils
+import io.github.mostafatarek00.alertflow.utils.TimeFormatUtils
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -62,20 +70,20 @@ fun SettingsAndHistoryScreen(
     onShowMessage: (String) -> Unit,
 ) {
     val context = LocalContext.current
-    val dateFormat = remember { SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()) }
+    val ioScope = rememberCoroutineScope()
+
+    var pendingImportPayload by remember { mutableStateOf<String?>(null) }
+    var showClearHistoryConfirm by remember { mutableStateOf(false) }
 
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json"),
     ) { uri: Uri? ->
         if (uri != null) {
-            runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(onExportJson().toByteArray(Charsets.UTF_8))
-                }
-            }.onSuccess {
-                onShowMessage(context.getString(R.string.settings_export_success))
-            }.onFailure { err ->
-                onShowMessage(err.message ?: "Export failed")
+            ioScope.launch {
+                val payload = onExportJson()
+                DocumentIoUtils.writeText(context, uri, payload)
+                    .onSuccess { onShowMessage(context.getString(R.string.settings_export_success)) }
+                    .onFailure { err -> onShowMessage(err.message ?: context.getString(R.string.settings_export_failed)) }
             }
         }
     }
@@ -84,19 +92,10 @@ fun SettingsAndHistoryScreen(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri: Uri? ->
         if (uri != null) {
-            runCatching {
-                context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                    ?: ""
-            }.onSuccess { content ->
-                onImportJson(content, false) { result ->
-                    result.onSuccess { count ->
-                        onShowMessage(context.getString(R.string.settings_import_success, count))
-                    }.onFailure { err ->
-                        onShowMessage(err.message ?: "Import failed")
-                    }
-                }
-            }.onFailure { err ->
-                onShowMessage(err.message ?: "Unable to read file")
+            ioScope.launch {
+                DocumentIoUtils.readTextBounded(context, uri)
+                    .onSuccess { content -> pendingImportPayload = content }
+                    .onFailure { err -> onShowMessage(err.message ?: context.getString(R.string.settings_import_failed)) }
             }
         }
     }
@@ -114,7 +113,6 @@ fun SettingsAndHistoryScreen(
             )
         }
 
-        // Language picker
         item {
             OutlinedCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
@@ -147,7 +145,6 @@ fun SettingsAndHistoryScreen(
             }
         }
 
-        // Optional Enhanced IMS (Shizuku)
         item {
             OutlinedCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
@@ -159,7 +156,11 @@ fun SettingsAndHistoryScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp),
+                        ) {
                             Text(
                                 text = stringResource(R.string.settings_shizuku_title),
                                 style = MaterialTheme.typography.titleMedium,
@@ -177,7 +178,7 @@ fun SettingsAndHistoryScreen(
                         )
                     }
                     Text(
-                        text = "Shizuku: ${shizukuStatus.name}",
+                        text = DiagnosticDisplayHelper.shizukuStatusLabel(shizukuStatus),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -190,7 +191,6 @@ fun SettingsAndHistoryScreen(
             }
         }
 
-        // JSON Export / Import
         item {
             OutlinedCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
@@ -202,7 +202,7 @@ fun SettingsAndHistoryScreen(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { exportLauncher.launch("alertflow-rules.json") }) {
                             Icon(Icons.Default.FileUpload, contentDescription = null)
                             Spacer(modifier = Modifier.width(6.dp))
@@ -218,7 +218,6 @@ fun SettingsAndHistoryScreen(
             }
         }
 
-        // About & Privacy
         item {
             OutlinedCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
@@ -239,7 +238,6 @@ fun SettingsAndHistoryScreen(
             }
         }
 
-        // Event History section
         item {
             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
             Row(
@@ -253,7 +251,7 @@ fun SettingsAndHistoryScreen(
                     fontWeight = FontWeight.Bold,
                 )
                 if (events.isNotEmpty()) {
-                    TextButton(onClick = onClearHistory) {
+                    TextButton(onClick = { showClearHistoryConfirm = true }) {
                         Icon(Icons.Default.DeleteSweep, contentDescription = null)
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(stringResource(R.string.action_clear))
@@ -284,7 +282,7 @@ fun SettingsAndHistoryScreen(
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(
-                                text = event.kind.name,
+                                text = RuleDisplayHelper.eventKindLabel(event.kind),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
                             )
@@ -296,7 +294,7 @@ fun SettingsAndHistoryScreen(
                             )
                         }
                         Text(
-                            text = dateFormat.format(Date(event.timestampMs)),
+                            text = TimeFormatUtils.formatEventTimestamp(event.timestampMs),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -306,5 +304,59 @@ fun SettingsAndHistoryScreen(
         }
 
         item { Spacer(modifier = Modifier.height(24.dp)) }
+    }
+
+    pendingImportPayload?.let { payload ->
+        AlertDialog(
+            onDismissRequest = { pendingImportPayload = null },
+            title = { Text(stringResource(R.string.settings_import_mode_title)) },
+            text = { Text(stringResource(R.string.settings_import_mode_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingImportPayload = null
+                        onImportJson(payload, false) { result ->
+                            result.onSuccess { count ->
+                                onShowMessage(context.getString(R.string.settings_import_success, count))
+                            }.onFailure { err ->
+                                onShowMessage(err.message ?: context.getString(R.string.settings_import_failed))
+                            }
+                        }
+                    },
+                ) {
+                    Text(stringResource(R.string.settings_import_merge))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        pendingImportPayload = null
+                        onImportJson(payload, true) { result ->
+                            result.onSuccess { count ->
+                                onShowMessage(context.getString(R.string.settings_import_success, count))
+                            }.onFailure { err ->
+                                onShowMessage(err.message ?: context.getString(R.string.settings_import_failed))
+                            }
+                        }
+                    },
+                ) {
+                    Text(stringResource(R.string.settings_import_replace))
+                }
+            },
+        )
+    }
+
+    if (showClearHistoryConfirm) {
+        ConfirmDialog(
+            title = stringResource(R.string.history_clear_title),
+            body = stringResource(R.string.history_clear_body),
+            confirmLabel = stringResource(R.string.action_clear),
+            isDestructive = true,
+            onConfirm = {
+                showClearHistoryConfirm = false
+                onClearHistory()
+            },
+            onDismiss = { showClearHistoryConfirm = false },
+        )
     }
 }

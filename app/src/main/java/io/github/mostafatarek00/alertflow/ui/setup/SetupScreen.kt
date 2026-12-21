@@ -1,13 +1,6 @@
 package io.github.mostafatarek00.alertflow.ui.setup
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.content.Intent
 import android.os.Build
-import android.os.PowerManager
-import android.provider.Settings
-import androidx.core.net.toUri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -30,6 +23,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -38,18 +32,26 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.mostafatarek00.alertflow.BuildConfig
 import io.github.mostafatarek00.alertflow.R
+import io.github.mostafatarek00.alertflow.helpers.SystemSettingsHelper
+import io.github.mostafatarek00.alertflow.ui.components.rememberResumeTick
+import io.github.mostafatarek00.alertflow.utils.PermissionUtils
 
 @Composable
 fun SetupScreen(
     hasPhonePermission: Boolean,
     hasNotificationPermission: Boolean,
-    canUseFullScreenIntent: Boolean,
     onRequestCorePermissions: () -> Unit,
     onShowMessage: (String) -> Unit,
 ) {
     val context = LocalContext.current
-    val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-    val ignoringBatteryOpt = powerManager.isIgnoringBatteryOptimizations(context.packageName)
+    val resumeTick = rememberResumeTick()
+
+    val ignoringBatteryOpt = remember(resumeTick) {
+        PermissionUtils.isIgnoringBatteryOptimizations(context)
+    }
+    val canUseFullScreenIntent = remember(resumeTick) {
+        PermissionUtils.canUseFullScreenIntent(context)
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -85,14 +87,7 @@ fun SetupScreen(
                 description = stringResource(R.string.setup_battery_opt_desc),
                 isDone = ignoringBatteryOpt,
                 actionLabel = stringResource(R.string.setup_disable_battery_opt),
-                onAction = {
-                    val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                        data = "package:${context.packageName}".toUri()
-                    }
-                    runCatching { context.startActivity(intent) }.onFailure {
-                        openAppDetails(context)
-                    }
-                },
+                onAction = { SystemSettingsHelper.openBatteryOptimizationExemption(context) },
             )
         }
 
@@ -103,14 +98,7 @@ fun SetupScreen(
                     description = stringResource(R.string.setup_fullscreen_desc),
                     isDone = canUseFullScreenIntent,
                     actionLabel = stringResource(R.string.setup_open_fullscreen_settings),
-                    onAction = {
-                        val intent = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
-                            data = "package:${context.packageName}".toUri()
-                        }
-                        runCatching { context.startActivity(intent) }.onFailure {
-                            openAppDetails(context)
-                        }
-                    },
+                    onAction = { SystemSettingsHelper.openFullScreenIntentSettings(context) },
                 )
             }
         }
@@ -131,7 +119,7 @@ fun SetupScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    OutlinedButton(onClick = { openAppDetails(context) }) {
+                    OutlinedButton(onClick = { SystemSettingsHelper.openAppDetails(context) }) {
                         Text(stringResource(R.string.setup_open_app_info))
                     }
                 }
@@ -161,8 +149,11 @@ fun SetupScreen(
                     )
                     OutlinedButton(
                         onClick = {
-                            val clip = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            clip.setPrimaryClip(ClipData.newPlainText("AlertFlow Package ID", BuildConfig.APPLICATION_ID))
+                            SystemSettingsHelper.copyToClipboard(
+                                context = context,
+                                label = "AlertFlow Package ID",
+                                text = BuildConfig.APPLICATION_ID,
+                            )
                             onShowMessage(context.getString(R.string.setup_package_copied))
                         },
                     ) {
@@ -216,11 +207,4 @@ private fun ChecklistCard(
             }
         }
     }
-}
-
-private fun openAppDetails(context: Context) {
-    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-        data = "package:${context.packageName}".toUri()
-    }
-    runCatching { context.startActivity(intent) }
 }

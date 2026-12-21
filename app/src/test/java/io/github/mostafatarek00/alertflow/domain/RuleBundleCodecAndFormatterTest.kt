@@ -7,15 +7,18 @@ import io.github.mostafatarek00.alertflow.domain.model.CapabilityReading
 import io.github.mostafatarek00.alertflow.domain.model.CapabilityState
 import io.github.mostafatarek00.alertflow.domain.model.CellularServiceState
 import io.github.mostafatarek00.alertflow.domain.model.ChargingStatus
+import io.github.mostafatarek00.alertflow.domain.model.ConditionGroup
 import io.github.mostafatarek00.alertflow.domain.model.DeviceSnapshot
 import io.github.mostafatarek00.alertflow.domain.model.NotificationConfig
 import io.github.mostafatarek00.alertflow.domain.model.Rule
 import io.github.mostafatarek00.alertflow.domain.model.SimSnapshot
 import io.github.mostafatarek00.alertflow.domain.model.SoundConfig
+import io.github.mostafatarek00.alertflow.domain.model.SoundSourceType
 import io.github.mostafatarek00.alertflow.domain.model.WifiSnapshot
 import io.github.mostafatarek00.alertflow.domain.plugin.BuiltinTemplates
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -92,5 +95,49 @@ class RuleBundleCodecAndFormatterTest {
         assertTrue(formatted.title.contains("SIM 1 (Carrier A)"))
         assertTrue(formatted.body.contains("Out of Service"))
         assertTrue(formatted.body.contains("42%"))
+    }
+
+    @Test
+    fun sanitizeAudioUriBlocksUnsafeSchemesAndAllowsContentUris() {
+        assertNull(RuleBundleCodec.sanitizeAudioUri("file:///etc/passwd"))
+        assertNull(RuleBundleCodec.sanitizeAudioUri("https://example.com/sound.mp3"))
+        assertEquals(
+            "content://media/external/audio/media/42",
+            RuleBundleCodec.sanitizeAudioUri("content://media/external/audio/media/42"),
+        )
+
+        val maliciousRule = Rule(
+            id = "mal-1",
+            name = "Malicious URI Rule",
+            sound = SoundConfig(
+                sourceType = SoundSourceType.CUSTOM_URI,
+                customUri = "file:///data/local/tmp/audio.mp3",
+            ),
+        )
+        val sanitized = RuleBundleCodec.sanitizeRule(maliciousRule)
+        assertNull(sanitized.sound.customUri)
+        assertEquals(SoundSourceType.DEFAULT_NOTIFICATION, sanitized.sound.sourceType)
+    }
+
+    @Test
+    fun deepNestedConditionGroupsAreSafelyBounded() {
+        var deep = ConditionGroup()
+        repeat(10) {
+            deep = ConditionGroup(children = listOf(deep))
+        }
+        val sanitized = RuleBundleCodec.sanitizeRule(Rule(id = "deep", name = "Deep", conditionGroup = deep))
+        fun depthOf(node: ConditionGroup): Int =
+            1 + (node.children.filterIsInstance<ConditionGroup>().maxOfOrNull { depthOf(it) } ?: 0)
+        assertTrue("Depth must be strictly bounded", depthOf(sanitized.conditionGroup) <= 5)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun importRejectsExcessiveRuleCount() {
+        val tooMany = (1..205).map { Rule(id = "r-$it", name = "Rule $it") }
+        val raw = RuleBundleCodec.json.encodeToString(
+            kotlinx.serialization.builtins.ListSerializer(Rule.serializer()),
+            tooMany,
+        )
+        RuleBundleCodec.importBundle(raw)
     }
 }

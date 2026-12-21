@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.Arrangement
@@ -41,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import io.github.mostafatarek00.alertflow.AlertFlowApp
 import io.github.mostafatarek00.alertflow.R
 import io.github.mostafatarek00.alertflow.ui.theme.AlertFlowTheme
+import io.github.mostafatarek00.alertflow.utils.TimeFormatUtils
 import kotlinx.coroutines.delay
 
 /**
@@ -87,26 +89,31 @@ class LockScreenAlertActivity : AppCompatActivity() {
         setContent {
             AlertFlowTheme {
                 val activeAlerts by app.coordinator.activeAlerts.collectAsState()
-                val stillActive = ruleId.isEmpty() || activeAlerts.containsKey(ruleId)
+                val activeInfo = activeAlerts[ruleId]
+                val stillActive = ruleId.isEmpty() || activeInfo != null
 
                 LaunchedEffect(stillActive) {
-                    if (!stillActive) {
-                        finish()
-                    }
+                    if (!stillActive) finish()
                 }
+
+                val stopAndClose = {
+                    if (ruleId.isNotEmpty()) {
+                        app.coordinator.stopAlertByUser(ruleId, notificationId)
+                    } else {
+                        app.coordinator.stopAllActiveAlerts()
+                    }
+                    finish()
+                }
+
+                // Back button also cleanly stops & closes instead of hiding an active alarm blindly.
+                BackHandler(onBack = stopAndClose)
 
                 LockScreenAlertCard(
                     ruleName = ruleName,
                     title = title,
                     body = body,
-                    onStop = {
-                        if (ruleId.isNotEmpty()) {
-                            app.coordinator.stopAlertByUser(ruleId, notificationId)
-                        } else {
-                            app.coordinator.stopAllActiveAlerts()
-                        }
-                        finish()
-                    },
+                    startedAtMs = activeInfo?.triggeredAtMs ?: System.currentTimeMillis(),
+                    onStop = stopAndClose,
                 )
             }
         }
@@ -142,18 +149,18 @@ private fun LockScreenAlertCard(
     ruleName: String,
     title: String,
     body: String,
+    startedAtMs: Long,
     onStop: () -> Unit,
 ) {
-    var elapsedSec by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(Unit) {
+    var elapsedSec by remember(startedAtMs) {
+        mutableLongStateOf(((System.currentTimeMillis() - startedAtMs) / 1000L).coerceAtLeast(0L))
+    }
+    LaunchedEffect(startedAtMs) {
         while (true) {
             delay(1_000L)
-            elapsedSec += 1L
+            elapsedSec = ((System.currentTimeMillis() - startedAtMs) / 1000L).coerceAtLeast(0L)
         }
     }
-    val mm = elapsedSec / 60L
-    val ss = elapsedSec % 60L
-    val timerText = "%02d:%02d".format(mm, ss)
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -172,7 +179,7 @@ private fun LockScreenAlertCard(
                     color = MaterialTheme.colorScheme.errorContainer,
                 ) {
                     Text(
-                        text = "${stringResource(R.string.app_name)} • $timerText",
+                        text = "${stringResource(R.string.app_name)} • ${TimeFormatUtils.formatDurationMmSs(elapsedSec)}",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onErrorContainer,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),

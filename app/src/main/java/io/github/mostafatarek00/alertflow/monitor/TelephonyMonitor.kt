@@ -1,9 +1,7 @@
 package io.github.mostafatarek00.alertflow.monitor
 
-import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
-import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -19,12 +17,17 @@ import androidx.core.content.ContextCompat
 import io.github.mostafatarek00.alertflow.domain.model.CellularServiceState
 import io.github.mostafatarek00.alertflow.domain.model.ImsDetectionMode
 import io.github.mostafatarek00.alertflow.domain.model.SimSnapshot
+import io.github.mostafatarek00.alertflow.utils.PermissionUtils
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
@@ -51,9 +54,19 @@ class TelephonyMonitor(
 
     private val rawStates = ConcurrentHashMap<Int, RawSimRadioState>()
     private val activeCallbacks = ConcurrentHashMap<Int, () -> Unit>()
+    private val reprobeRequests = MutableSharedFlow<Unit>(
+        replay = 0,
+        extraBufferCapacity = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+
+    @Volatile
     private var enhancedImsRequested = false
+    @Volatile
+    private var subscriptionsListenerRegistered = false
     private var started = false
-    private var pollJob: Job? = null
+    private var reprobeCollectorJob: Job? = null
+    private var shizukuPollJob: Job? = null
 
     private val subscriptionsListener = object : SubscriptionManager.OnSubscriptionsChangedListener() {
         override fun onSubscriptionsChanged() {
@@ -75,41 +88,54 @@ class TelephonyMonitor(
         } else {
             shizukuImsProbe.unbind()
         }
-        updateImsMode()
-        emitSnapshotsAsync()
+        updateImsModeAndPolling()
+        requestReprobe()
     }
 
     fun start() {
         if (started) return
         started = true
-        registerSubscriptionsListener()
-        refreshSubscriptions()
-        pollJob = scope.launch {
-            while (isActive) {
-                delay(IMS_POLL_INTERVAL_MS)
-                updateImsMode()
-                emitSnapshotsAsync()
+        shizukuImsProbe.registerListeners {
+            updateImsModeAndPolling()
+            requestReprobe()
+        }
+        reprobeCollectorJob = scope.launch(Dispatchers.Default) {
+            reprobeRequests.collectLatest {
+                buildAndEmitSnapshots()
             }
         }
+        refreshSubscriptions()
+        updateImsModeAndPolling()
     }
 
     fun stop() {
         if (!started) return
         started = false
-        pollJob?.cancel()
-        pollJob = null
-        runCatching { subscriptionManager.removeOnSubscriptionsChangedListener(subscriptionsListener) }
+        reprobeCollectorJob?.cancel()
+        reprobeCollectorJob = null
+        shizukuPollJob?.cancel()
+        shizukuPollJob = null
+        if (subscriptionsListenerRegistered) {
+            runCatching { subscriptionManager.removeOnSubscriptionsChangedListener(subscriptionsListener) }
+            subscriptionsListenerRegistered = false
+        }
         clearPerSubCallbacks()
         shizukuImsProbe.unbind()
+        shizukuImsProbe.unregisterListeners()
     }
 
     fun refreshNow() {
         refreshSubscriptions()
-        emitSnapshotsAsync()
+        updateImsModeAndPolling()
+        requestReprobe()
     }
 
-    private fun registerSubscriptionsListener() {
-        if (!hasPhoneStatePermission()) return
+    fun requestReprobe() {
+        reprobeRequests.tryEmit(Unit)
+    }
+
+    private fun ensureSubscriptionsListenerRegistered() {
+        if (subscriptionsListenerRegistered || !PermissionUtils.hasPhoneState(context)) return
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 subscriptionManager.addOnSubscriptionsChangedListener(
@@ -120,17 +146,21 @@ class TelephonyMonitor(
                 @Suppress("DEPRECATION")
                 subscriptionManager.addOnSubscriptionsChangedListener(subscriptionsListener)
             }
+            subscriptionsListenerRegistered = true
         }
     }
 
     @SuppressLint("MissingPermission")
     private fun refreshSubscriptions() {
-        if (!hasPhoneStatePermission()) {
+        if (!PermissionUtils.hasPhoneState(context)) {
             clearPerSubCallbacks()
             rawStates.clear()
             _sims.value = emptyList()
             return
         }
+
+        // Automatically attach the listener as soon as READ_PHONE_STATE is granted at runtime.
+        ensureSubscriptionsListenerRegistered()
 
         val activeList = runCatching {
             subscriptionManager.activeSubscriptionInfoList.orEmpty()
@@ -138,7 +168,6 @@ class TelephonyMonitor(
 
         val newSubIds = activeList.map { it.subscriptionId }.toSet()
 
-        // Unregister removed subscriptions
         for (oldSubId in activeCallbacks.keys.toList()) {
             if (oldSubId !in newSubIds) {
                 activeCallbacks.remove(oldSubId)?.invoke()
@@ -146,7 +175,6 @@ class TelephonyMonitor(
             }
         }
 
-        // Register callbacks for newly discovered subscriptions
         for (info in activeList) {
             val subId = info.subscriptionId
             val existing = rawStates[subId]
@@ -169,8 +197,8 @@ class TelephonyMonitor(
             }
         }
 
-        updateImsMode()
-        emitSnapshotsAsync()
+        updateImsModeAndPolling()
+        requestReprobe()
     }
 
     private fun registerPerSubCallback(subId: Int, subTm: TelephonyManager) {
@@ -191,17 +219,17 @@ class TelephonyMonitor(
 
             override fun onServiceStateChanged(serviceState: ServiceState) {
                 rawStates[subId]?.let { rawStates[subId] = it.copy(serviceState = serviceState) }
-                emitSnapshotsAsync()
+                requestReprobe()
             }
 
             override fun onSignalStrengthsChanged(signalStrength: SignalStrength) {
                 rawStates[subId]?.let { rawStates[subId] = it.copy(signalStrength = signalStrength) }
-                emitSnapshotsAsync()
+                requestReprobe()
             }
 
             override fun onDisplayInfoChanged(telephonyDisplayInfo: TelephonyDisplayInfo) {
                 rawStates[subId]?.let { rawStates[subId] = it.copy(displayInfo = telephonyDisplayInfo) }
-                emitSnapshotsAsync()
+                requestReprobe()
             }
         }
         runCatching {
@@ -216,12 +244,12 @@ class TelephonyMonitor(
             val listener = object : android.telephony.PhoneStateListener() {
                 override fun onServiceStateChanged(serviceState: ServiceState?) {
                     rawStates[subId]?.let { rawStates[subId] = it.copy(serviceState = serviceState) }
-                    emitSnapshotsAsync()
+                    requestReprobe()
                 }
 
                 override fun onSignalStrengthsChanged(signalStrength: SignalStrength?) {
                     rawStates[subId]?.let { rawStates[subId] = it.copy(signalStrength = signalStrength) }
-                    emitSnapshotsAsync()
+                    requestReprobe()
                 }
             }
             val events = android.telephony.PhoneStateListener.LISTEN_SERVICE_STATE or
@@ -242,69 +270,78 @@ class TelephonyMonitor(
         activeCallbacks.clear()
     }
 
-    private fun updateImsMode() {
-        val activeMode = if (enhancedImsRequested && shizukuImsProbe.status() == ShizukuStatus.READY) {
-            ImsDetectionMode.SHIZUKU_ENHANCED
+    private fun updateImsModeAndPolling() {
+        val useShizuku = enhancedImsRequested && shizukuImsProbe.status() == ShizukuStatus.READY
+        _imsMode.value = if (useShizuku) ImsDetectionMode.SHIZUKU_ENHANCED else ImsDetectionMode.STANDARD_API
+
+        // Only poll periodically when Shizuku Enhanced IMS mode is active (zero battery wakeups in Standard Mode).
+        if (started && useShizuku) {
+            if (shizukuPollJob?.isActive != true) {
+                shizukuPollJob = scope.launch {
+                    while (isActive) {
+                        delay(SHIZUKU_IMS_POLL_INTERVAL_MS)
+                        requestReprobe()
+                    }
+                }
+            }
         } else {
-            ImsDetectionMode.STANDARD_API
+            shizukuPollJob?.cancel()
+            shizukuPollJob = null
         }
-        _imsMode.value = activeMode
     }
 
     @SuppressLint("MissingPermission")
-    private fun emitSnapshotsAsync() {
-        if (!hasPhoneStatePermission()) return
-        scope.launch {
-            val probe: ImsProbe = if (_imsMode.value == ImsDetectionMode.SHIZUKU_ENHANCED) {
-                shizukuImsProbe
-            } else {
-                standardImsProbe
-            }
-            val wifiConnected = wifiConnectedProvider()
-            val airplaneOn = airplaneModeProvider()
-
-            val snapshots = rawStates.values
-                .sortedBy { it.info.simSlotIndex }
-                .map { raw ->
-                    val subId = raw.info.subscriptionId
-                    val subTm = telephonyManager.createForSubscriptionId(subId)
-                    val voiceType = runCatching { subTm.voiceNetworkType }.getOrDefault(TelephonyManager.NETWORK_TYPE_UNKNOWN)
-                    val dataType = runCatching { subTm.dataNetworkType }.getOrDefault(TelephonyManager.NETWORK_TYPE_UNKNOWN)
-                    val imsReading = probe.probe(
-                        ImsProbeInput(
-                            slotIndex = raw.info.simSlotIndex,
-                            subscriptionId = subId,
-                            serviceState = raw.serviceState,
-                            voiceNetworkType = voiceType,
-                            dataNetworkType = dataType,
-                            wifiConnected = wifiConnected,
-                            airplaneModeOn = airplaneOn,
-                        ),
-                    )
-                    val isEsim = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) raw.info.isEmbedded else false
-                    val dbm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        raw.signalStrength?.cellSignalStrengths?.firstOrNull()?.dbm
-                    } else {
-                        null
-                    }
-
-                    SimSnapshot(
-                        subscriptionId = subId,
-                        slotIndex = raw.info.simSlotIndex,
-                        isEmbedded = isEsim,
-                        displayName = raw.info.displayName?.toString().orEmpty(),
-                        serviceState = mapServiceState(raw.serviceState),
-                        signalLevel = raw.signalStrength?.level ?: -1,
-                        signalDbm = dbm,
-                        voiceNetworkTypeName = StandardImsProbe.networkTypeName(voiceType),
-                        dataNetworkTypeName = displayDataRat(raw.displayInfo, dataType),
-                        volte = imsReading.volte,
-                        vowifi = imsReading.vowifi,
-                        registrationSummary = imsReading.registrationSummary,
-                    )
-                }
-            _sims.value = snapshots
+    private suspend fun buildAndEmitSnapshots() {
+        if (!PermissionUtils.hasPhoneState(context)) return
+        val probe: ImsProbe = if (_imsMode.value == ImsDetectionMode.SHIZUKU_ENHANCED) {
+            shizukuImsProbe
+        } else {
+            standardImsProbe
         }
+        val wifiConnected = wifiConnectedProvider()
+        val airplaneOn = airplaneModeProvider()
+
+        val snapshots = rawStates.values
+            .sortedBy { it.info.simSlotIndex }
+            .map { raw ->
+                val subId = raw.info.subscriptionId
+                val subTm = telephonyManager.createForSubscriptionId(subId)
+                val voiceType = runCatching { subTm.voiceNetworkType }.getOrDefault(TelephonyManager.NETWORK_TYPE_UNKNOWN)
+                val dataType = runCatching { subTm.dataNetworkType }.getOrDefault(TelephonyManager.NETWORK_TYPE_UNKNOWN)
+                val imsReading = probe.probe(
+                    ImsProbeInput(
+                        slotIndex = raw.info.simSlotIndex,
+                        subscriptionId = subId,
+                        serviceState = raw.serviceState,
+                        voiceNetworkType = voiceType,
+                        dataNetworkType = dataType,
+                        wifiConnected = wifiConnected,
+                        airplaneModeOn = airplaneOn,
+                    ),
+                )
+                val isEsim = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) raw.info.isEmbedded else false
+                val dbm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    raw.signalStrength?.cellSignalStrengths?.firstOrNull()?.dbm
+                } else {
+                    null
+                }
+
+                SimSnapshot(
+                    subscriptionId = subId,
+                    slotIndex = raw.info.simSlotIndex,
+                    isEmbedded = isEsim,
+                    displayName = raw.info.displayName?.toString().orEmpty(),
+                    serviceState = mapServiceState(raw.serviceState),
+                    signalLevel = raw.signalStrength?.level ?: -1,
+                    signalDbm = dbm,
+                    voiceNetworkTypeName = StandardImsProbe.networkTypeName(voiceType),
+                    dataNetworkTypeName = displayDataRat(raw.displayInfo, dataType),
+                    volte = imsReading.volte,
+                    vowifi = imsReading.vowifi,
+                    registrationSummary = imsReading.registrationSummary,
+                )
+            }
+        _sims.value = snapshots
     }
 
     private fun mapServiceState(ss: ServiceState?): CellularServiceState = when (ss?.state) {
@@ -328,11 +365,7 @@ class TelephonyMonitor(
         return StandardImsProbe.networkTypeName(fallbackDataType)
     }
 
-    private fun hasPhoneStatePermission(): Boolean =
-        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) ==
-            PackageManager.PERMISSION_GRANTED
-
     private companion object {
-        const val IMS_POLL_INTERVAL_MS = 10_000L
+        const val SHIZUKU_IMS_POLL_INTERVAL_MS = 10_000L
     }
 }

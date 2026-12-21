@@ -10,12 +10,11 @@ import io.github.mostafatarek00.alertflow.data.RuleRepository
 import io.github.mostafatarek00.alertflow.domain.engine.EngineCommand
 import io.github.mostafatarek00.alertflow.domain.engine.RuleStateMachine
 import io.github.mostafatarek00.alertflow.domain.engine.TemplateFormatter
-import io.github.mostafatarek00.alertflow.domain.model.AlertEvent
-import io.github.mostafatarek00.alertflow.domain.model.AlertEventKind
 import io.github.mostafatarek00.alertflow.domain.model.DeviceSnapshot
 import io.github.mostafatarek00.alertflow.domain.model.Rule
 import io.github.mostafatarek00.alertflow.domain.model.RuleRuntimeState
 import io.github.mostafatarek00.alertflow.monitor.DeviceStateAggregator
+import io.github.mostafatarek00.alertflow.monitor.ShizukuStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -23,6 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -71,15 +71,22 @@ class AlertCoordinator(
     val activeAlerts: StateFlow<Map<String, ActiveAlertInfo>> = _activeAlerts.asStateFlow()
 
     val deviceSnapshot: StateFlow<DeviceSnapshot> = stateAggregator.snapshot
+    val shizukuStatus: StateFlow<ShizukuStatus> = stateAggregator.shizukuStatus
 
     fun initialize() {
         notificationManager.ensureChannels()
+        stateAggregator.start()
         scope.launch {
             volumeRestoreGuard.restorePendingAfterCrash()
-            ruleRepository.load()
+            ruleRepository.ensureLoaded()
             eventLogRepository.load()
+
+            // Restore background monitoring service if it was enabled before a cold start/OEM kill.
+            val current = settingsRepository.currentSettings()
+            if (current.monitoringEnabled && !_isMonitoringActive.value) {
+                MonitoringService.start(context)
+            }
         }
-        stateAggregator.start()
         settingsJob?.cancel()
         settingsJob = scope.launch {
             settingsRepository.settings.collect { settings ->
@@ -95,9 +102,10 @@ class AlertCoordinator(
 
         evaluationJob?.cancel()
         evaluationJob = scope.launch {
+            ruleRepository.ensureLoaded()
             combine(
                 ruleRepository.rules,
-                stateAggregator.snapshot,
+                stateAggregator.snapshot.filter { it.timestampMs > 0L },
             ) { rules, snapshot -> rules to snapshot }
                 .collect { (rules, snapshot) ->
                     runEvaluationStep(rules, snapshot)
@@ -128,6 +136,7 @@ class AlertCoordinator(
                     title = formatted.title,
                     body = formatted.body,
                     notificationId = notifId,
+                    onAutoDismissed = { clearActiveAlertIfMatches(testRuleId, notifId) },
                 )
             }
             _activeAlerts.value = _activeAlerts.value + (
@@ -142,7 +151,9 @@ class AlertCoordinator(
                 )
                 )
             audioPlayer.startPlayback(testRuleId, rule.sound) {
-                // Keep notification until stopped/auto-dismissed; clear active test badge if silent/finished
+                if (!rule.notification.enabled) {
+                    clearActiveAlertIfMatches(testRuleId, notifId)
+                }
             }
         }
     }
@@ -150,41 +161,53 @@ class AlertCoordinator(
     fun stopAlertByUser(ruleId: String, notificationId: Int? = null) {
         scope.launch {
             evalMutex.withLock {
-                val active = _activeAlerts.value[ruleId]
-                val targetNotifId = notificationId ?: active?.notificationId
-
-                if (active?.isTest == true || ruleId.startsWith("test-")) {
-                    audioPlayer.stop(ruleId)
-                    targetNotifId?.let { notificationManager.cancelNotification(it) }
-                    _activeAlerts.value = _activeAlerts.value - ruleId
-                    return@withLock
-                }
-
-                val ruleName = ruleRepository.rules.value.firstOrNull { it.id == ruleId }?.name ?: ruleId
-                val step = stateMachine.onUserStop(
-                    ruleId = ruleId,
-                    ruleName = ruleName,
-                    currentStates = runtimeStates,
-                    nowMs = System.currentTimeMillis(),
-                )
-                runtimeStates = step.runtimeStates
-                executeCommands(step.commands)
-
-                // Guarantee cleanup even if runtime state was already cleared
-                audioPlayer.stop(ruleId)
-                targetNotifId?.let { notificationManager.cancelNotification(it) }
-                _activeAlerts.value = _activeAlerts.value - ruleId
+                stopSingleAlertLocked(ruleId, notificationId)
             }
         }
     }
 
     fun stopAllActiveAlerts() {
         scope.launch {
-            val currentIds = _activeAlerts.value.keys.toList()
-            for (id in currentIds) {
-                stopAlertByUser(id)
+            evalMutex.withLock {
+                val ids = _activeAlerts.value.keys.toList()
+                for (id in ids) {
+                    stopSingleAlertLocked(id, null)
+                }
+                audioPlayer.stop(null)
             }
-            audioPlayer.stop(null)
+        }
+    }
+
+    private suspend fun stopSingleAlertLocked(ruleId: String, notificationId: Int?) {
+        val active = _activeAlerts.value[ruleId]
+        val targetNotifId = notificationId ?: active?.notificationId
+
+        if (active?.isTest == true || ruleId.startsWith("test-")) {
+            audioPlayer.stop(ruleId)
+            targetNotifId?.let { notificationManager.cancelNotification(it) }
+            _activeAlerts.value = _activeAlerts.value - ruleId
+            return
+        }
+
+        val ruleName = ruleRepository.rules.value.firstOrNull { it.id == ruleId }?.name ?: ruleId
+        val step = stateMachine.onUserStop(
+            ruleId = ruleId,
+            ruleName = ruleName,
+            currentStates = runtimeStates,
+            nowMs = System.currentTimeMillis(),
+        )
+        runtimeStates = step.runtimeStates
+        executeCommands(step.commands)
+
+        audioPlayer.stop(ruleId)
+        targetNotifId?.let { notificationManager.cancelNotification(it) }
+        _activeAlerts.value = _activeAlerts.value - ruleId
+    }
+
+    private fun clearActiveAlertIfMatches(ruleId: String, notificationId: Int) {
+        val existing = _activeAlerts.value[ruleId] ?: return
+        if (existing.notificationId == notificationId && audioPlayer.playingRuleId.value != ruleId) {
+            _activeAlerts.value = _activeAlerts.value - ruleId
         }
     }
 
@@ -218,6 +241,7 @@ class AlertCoordinator(
                             body = cmd.body,
                             notificationId = cmd.notificationId,
                             previousNotificationId = cmd.previousNotificationId,
+                            onAutoDismissed = { clearActiveAlertIfMatches(cmd.rule.id, cmd.notificationId) },
                         )
                     }
                     _activeAlerts.value = _activeAlerts.value + (
@@ -232,7 +256,11 @@ class AlertCoordinator(
                         )
                     // Wi-Fi reconnect re-notify refreshes the notification without restarting an already-running alarm loop.
                     if (!cmd.isWifiRenotify) {
-                        audioPlayer.startPlayback(cmd.rule.id, cmd.rule.sound)
+                        audioPlayer.startPlayback(cmd.rule.id, cmd.rule.sound) {
+                            if (!cmd.rule.notification.enabled) {
+                                clearActiveAlertIfMatches(cmd.rule.id, cmd.notificationId)
+                            }
+                        }
                     }
                 }
 

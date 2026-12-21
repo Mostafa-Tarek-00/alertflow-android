@@ -11,6 +11,7 @@ enum class RuleLifecyclePhase {
 
 data class RuleRuntimeState(
     val phase: RuleLifecyclePhase = RuleLifecyclePhase.IDLE,
+    val hasSeenBaseline: Boolean = false,
     val conditionTrueSinceMs: Long? = null,
     val conditionFalseSinceMs: Long? = null,
     val lastTriggeredMs: Long = 0L,

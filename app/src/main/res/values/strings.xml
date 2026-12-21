@@ -21,6 +21,7 @@
 
     <!-- Common Actions -->
     <string name="action_save">Save</string>
+    <string name="action_cancel">Cancel</string>
     <string name="action_back">Back</string>
     <string name="action_close">Close</string>
     <string name="action_delete">Delete</string>
@@ -36,6 +37,7 @@
     <string name="monitor_toggle_title">Background Monitoring</string>
     <string name="monitor_toggle_running">Running via silent foreground service</string>
     <string name="monitor_toggle_paused">Paused — turn on to evaluate rules automatically</string>
+    <string name="monitor_start_failed">Unable to start background service. Check battery and notification settings.</string>
     <string name="active_alert_banner_title">Active Alert (%1$d)</string>
     <string name="rules_header_count">Alert Rules (%1$d)</string>
     <string name="rules_templates">Templates</string>
@@ -43,16 +45,30 @@
     <string name="rules_empty_title">No alert rules yet</string>
     <string name="rules_empty_desc">Add a ready-made template (such as SIM 1 Signal Lost + Auto-Restore or Battery limits) or create a custom AND/OR rule.</string>
     <string name="rules_browse_templates">Browse Built-in Templates</string>
+    <string name="rules_delete_title">Delete Rule?</string>
+    <string name="rules_delete_body">Delete \"%1$s\"? Any linked restore references will also be cleaned up.</string>
 
     <!-- Roles & Logic -->
     <string name="role_alert">Alert Rule</string>
     <string name="role_restore">Restore / Auto-Stop Rule</string>
     <string name="logic_and">ALL (AND)</string>
     <string name="logic_or">ANY (OR)</string>
+    <string name="logic_and_short">AND</string>
+    <string name="logic_or_short">OR</string>
     <string name="toggle_state_on">ON</string>
     <string name="toggle_state_off">OFF</string>
     <string name="cap_active">Active</string>
     <string name="cap_inactive">Inactive</string>
+    <string name="cap_unknown">Unknown</string>
+    <string name="conf_high">High</string>
+    <string name="conf_medium">Medium</string>
+    <string name="conf_low">Low</string>
+    <string name="conf_none">None</string>
+    <string name="sim_target_1">SIM 1</string>
+    <string name="sim_target_2">SIM 2</string>
+    <string name="sim_target_esim">eSIM</string>
+    <string name="sim_target_any">Any Active SIM</string>
+    <string name="sim_target_all">All Active SIMs</string>
 
     <!-- Conditions -->
     <string name="cond_cellular">Cellular Signal</string>
@@ -67,6 +83,7 @@
     <string name="wifi_disabled">Disabled</string>
     <string name="wifi_connected">Connected</string>
     <string name="wifi_disconnected">Disconnected</string>
+    <string name="wifi_validated">Validated</string>
 
     <string name="cell_in_service">In Service</string>
     <string name="cell_out_of_service">Out of Service</string>
@@ -79,6 +96,12 @@
     <string name="bat_discharging">Discharging</string>
     <string name="bat_charging">Charging</string>
     <string name="bat_either">Either</string>
+    <string name="bat_not_charging">Not Charging</string>
+    <string name="power_none">Battery</string>
+    <string name="power_ac">AC Charger</string>
+    <string name="power_usb">USB</string>
+    <string name="power_wireless">Wireless</string>
+    <string name="power_dock">Dock</string>
 
     <string name="charging_plugged">Charger Plugged In</string>
     <string name="charging_unplugged">Charger Unplugged</string>
@@ -88,6 +111,10 @@
     <string name="editor_title">Edit Rule</string>
     <string name="editor_section_basics">1. Basics</string>
     <string name="editor_rule_name">Rule Name</string>
+    <string name="editor_rule_name_required">Enter a name for this rule</string>
+    <string name="editor_discard_title">Discard Unsaved Changes?</string>
+    <string name="editor_discard_body">You have unsaved edits in this rule. Discard them and go back?</string>
+    <string name="editor_discard_confirm">Discard</string>
     <string name="editor_section_conditions">2. Conditions (AND / OR)</string>
     <string name="editor_conditions_match">Match</string>
     <string name="editor_subgroup">Sub-Group</string>
@@ -130,6 +157,8 @@
     <string name="editor_notif_title">Notification Title Template</string>
     <string name="editor_notif_body">Notification Body Template</string>
     <string name="editor_gsconnect_preview">GSConnect Call Alerts Preview</string>
+    <string name="preview_title_prefix">Title:</string>
+    <string name="preview_body_prefix">Body:</string>
     <string name="editor_show_stop_action">Show Stop button on lock screen</string>
     <string name="editor_fullscreen_lock_alert">Show full-screen alert card over lock screen</string>
     <string name="editor_auto_dismiss_sec">Auto-dismiss notification after (sec, 0 = stay)</string>
@@ -146,6 +175,7 @@
     <string name="diag_mode_standard">Mode: Standard Android APIs</string>
     <string name="diag_mode_shizuku">Mode: Enhanced IMS (Shizuku)</string>
     <string name="diag_phone_permission_needed">Phone State permission is required to read SIM, cellular signal, VoLTE, and VoWiFi diagnostics. Grant it in the Setup tab.</string>
+    <string name="diag_open_setup">Open Setup</string>
     <string name="diag_no_active_sims">No active SIM / eSIM subscriptions detected.</string>
     <string name="diag_connectivity_card">Wi-Fi &amp; Airplane Mode</string>
     <string name="diag_battery_card">Battery &amp; Power</string>
@@ -182,12 +212,29 @@
     <string name="settings_shizuku_title">Enhanced IMS Mode (Optional Shizuku)</string>
     <string name="settings_shizuku_desc">Uses local Shizuku (Wireless Debugging, zero root) to read exact VoLTE &amp; VoWiFi IMS registration if your firmware hides it in Standard Mode.</string>
     <string name="settings_shizuku_grant">Grant Shizuku Permission</string>
+    <string name="shizuku_not_running">Shizuku: Not running (optional)</string>
+    <string name="shizuku_perm_required">Shizuku: Permission required</string>
+    <string name="shizuku_ready">Shizuku: Ready (Exact IMS enabled)</string>
     <string name="settings_backup_title">Rules Backup (JSON Export / Import)</string>
     <string name="settings_export_json">Export JSON</string>
     <string name="settings_import_json">Import JSON</string>
     <string name="settings_export_success">Rules exported to JSON</string>
+    <string name="settings_export_failed">Export failed</string>
     <string name="settings_import_success">Imported %1$d rule(s)</string>
+    <string name="settings_import_failed">Import failed</string>
+    <string name="settings_import_mode_title">Import Rules</string>
+    <string name="settings_import_mode_body">Merge imported rules with your existing list, or replace all current rules?</string>
+    <string name="settings_import_merge">Merge</string>
+    <string name="settings_import_replace">Replace All</string>
     <string name="settings_about_desc" formatted="false">100% free, open-source (GPL-3.0), offline (no INTERNET permission), ad-free alert and automation app built for Multi-SIM connectivity, battery rules, and GSConnect integration.</string>
     <string name="history_title">Event History (%1$d)</string>
     <string name="history_empty">No alert events recorded yet.</string>
+    <string name="history_clear_title">Clear Event History?</string>
+    <string name="history_clear_body">Remove all recorded alert history entries from this device?</string>
+    <string name="event_triggered">Triggered</string>
+    <string name="event_wifi_renotified">Wi-Fi Re-notified</string>
+    <string name="event_stopped_user">Stopped by User</string>
+    <string name="event_stopped_restore">Cleared by Restore</string>
+    <string name="event_auto_reset">Re-armed</string>
+    <string name="event_error">Error</string>
 </resources>

@@ -9,6 +9,9 @@ import io.github.mostafatarek00.alertflow.domain.engine.ParsedImsSlotState
 import io.github.mostafatarek00.alertflow.domain.engine.ShizukuImsParser
 import io.github.mostafatarek00.alertflow.domain.model.CapabilityState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -22,7 +25,8 @@ enum class ShizukuStatus {
 
 /**
  * Optional Tier 2 IMS probe powered by Shizuku (`dumpsys ims` via UserService).
- * Falls back transparently to [StandardImsProbe] whenever Shizuku is unavailable or denied.
+ * Tracks Shizuku binder & permission events reactively and falls back transparently
+ * to [StandardImsProbe] whenever Shizuku is unavailable or denied.
  */
 class ShizukuImsProbe(
     private val fallback: StandardImsProbe,
@@ -33,8 +37,14 @@ class ShizukuImsProbe(
     private var remoteService: IImsDumpService? = null
     @Volatile
     private var isBound = false
+    @Volatile
+    private var listenersRegistered = false
     private var cachedSlots: Map<Int, ParsedImsSlotState> = emptyMap()
     private var lastFetchMs: Long = 0L
+    private var onStateUpdated: (() -> Unit)? = null
+
+    private val _statusFlow = MutableStateFlow(computeStatus())
+    val statusFlow: StateFlow<ShizukuStatus> = _statusFlow.asStateFlow()
 
     private val userServiceArgs = Shizuku.UserServiceArgs(
         ComponentName(BuildConfig.APPLICATION_ID, ImsDumpUserService::class.java.name),
@@ -48,15 +58,71 @@ class ShizukuImsProbe(
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             remoteService = IImsDumpService.Stub.asInterface(service)
             isBound = remoteService != null
+            lastFetchMs = 0L
+            onStateUpdated?.invoke()
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
             remoteService = null
             isBound = false
+            onStateUpdated?.invoke()
         }
     }
 
-    fun status(): ShizukuStatus {
+    private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
+        refreshStatus()
+        onStateUpdated?.invoke()
+    }
+
+    private val binderDeadListener = Shizuku.OnBinderDeadListener {
+        remoteService = null
+        isBound = false
+        refreshStatus()
+        onStateUpdated?.invoke()
+    }
+
+    private val permissionResultListener = Shizuku.OnRequestPermissionResultListener { requestCode, _ ->
+        if (requestCode == REQUEST_CODE_SHIZUKU) {
+            refreshStatus()
+            if (_statusFlow.value == ShizukuStatus.READY) {
+                ensureBound()
+            }
+            onStateUpdated?.invoke()
+        }
+    }
+
+    fun registerListeners(onChanged: () -> Unit) {
+        onStateUpdated = onChanged
+        if (listenersRegistered) return
+        listenersRegistered = true
+        runCatching {
+            Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)
+            Shizuku.addBinderDeadListener(binderDeadListener)
+            Shizuku.addRequestPermissionResultListener(permissionResultListener)
+        }
+        refreshStatus()
+    }
+
+    fun unregisterListeners() {
+        onStateUpdated = null
+        if (!listenersRegistered) return
+        listenersRegistered = false
+        runCatching {
+            Shizuku.removeBinderReceivedListener(binderReceivedListener)
+            Shizuku.removeBinderDeadListener(binderDeadListener)
+            Shizuku.removeRequestPermissionResultListener(permissionResultListener)
+        }
+    }
+
+    fun status(): ShizukuStatus = refreshStatus()
+
+    private fun refreshStatus(): ShizukuStatus {
+        val current = computeStatus()
+        _statusFlow.value = current
+        return current
+    }
+
+    private fun computeStatus(): ShizukuStatus {
         val alive = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
         if (!alive) return ShizukuStatus.NOT_RUNNING
         val granted = runCatching {
@@ -66,13 +132,13 @@ class ShizukuImsProbe(
     }
 
     fun requestPermission(requestCode: Int = REQUEST_CODE_SHIZUKU) {
-        if (status() == ShizukuStatus.PERMISSION_REQUIRED) {
+        if (refreshStatus() == ShizukuStatus.PERMISSION_REQUIRED) {
             runCatching { Shizuku.requestPermission(requestCode) }
         }
     }
 
     fun ensureBound() {
-        if (status() != ShizukuStatus.READY || isBound) return
+        if (refreshStatus() != ShizukuStatus.READY || isBound) return
         runCatching { Shizuku.bindUserService(userServiceArgs, connection) }
     }
 
@@ -85,7 +151,7 @@ class ShizukuImsProbe(
 
     override suspend fun probe(input: ImsProbeInput): ImsSlotReading {
         val standard = fallback.probe(input)
-        if (status() != ShizukuStatus.READY) return standard
+        if (refreshStatus() != ShizukuStatus.READY) return standard
 
         ensureBound()
         val parsed = fetchCachedSlots()[input.slotIndex] ?: return standard

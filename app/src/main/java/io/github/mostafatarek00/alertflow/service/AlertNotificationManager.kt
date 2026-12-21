@@ -1,20 +1,17 @@
 package io.github.mostafatarek00.alertflow.service
 
-import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
 import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
 import io.github.mostafatarek00.alertflow.R
 import io.github.mostafatarek00.alertflow.domain.model.Rule
 import io.github.mostafatarek00.alertflow.ui.MainActivity
 import io.github.mostafatarek00.alertflow.ui.alert.LockScreenAlertActivity
+import io.github.mostafatarek00.alertflow.utils.PermissionUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -105,6 +102,7 @@ class AlertNotificationManager(
         body: String,
         notificationId: Int,
         previousNotificationId: Int? = null,
+        onAutoDismissed: (() -> Unit)? = null,
     ) {
         ensureChannels()
         if (!canPostNotifications()) return
@@ -184,6 +182,7 @@ class AlertNotificationManager(
             autoDismissJobs[notificationId] = scope.launch {
                 delay(autoDismissSec * 1000L)
                 cancelNotification(notificationId)
+                onAutoDismissed?.invoke()
             }
         }
     }
@@ -216,21 +215,9 @@ class AlertNotificationManager(
         runCatching { manager.notify(BOOT_RESUME_NOTIFICATION_ID, notification) }
     }
 
-    fun canPostNotifications(): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
-        return ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.POST_NOTIFICATIONS,
-        ) == PackageManager.PERMISSION_GRANTED
-    }
+    fun canPostNotifications(): Boolean = PermissionUtils.hasPostNotifications(context)
 
-    fun canUseFullScreenIntent(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            manager.canUseFullScreenIntent()
-        } else {
-            true
-        }
-    }
+    fun canUseFullScreenIntent(): Boolean = PermissionUtils.canUseFullScreenIntent(context)
 
     companion object {
         const val CHANNEL_MONITOR_SERVICE = "alertflow_monitor_service"

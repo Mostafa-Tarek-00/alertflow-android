@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -30,15 +31,19 @@ import androidx.compose.ui.unit.dp
 import io.github.mostafatarek00.alertflow.R
 import io.github.mostafatarek00.alertflow.domain.model.CapabilityReading
 import io.github.mostafatarek00.alertflow.domain.model.CapabilityState
+import io.github.mostafatarek00.alertflow.domain.model.CellularServiceState
 import io.github.mostafatarek00.alertflow.domain.model.DeviceSnapshot
 import io.github.mostafatarek00.alertflow.domain.model.ImsDetectionMode
 import io.github.mostafatarek00.alertflow.domain.model.SimSnapshot
+import io.github.mostafatarek00.alertflow.helpers.DiagnosticDisplayHelper
+import io.github.mostafatarek00.alertflow.ui.components.MetricRow
 
 @Composable
 fun DiagnosticsScreen(
     snapshot: DeviceSnapshot,
     hasPhonePermission: Boolean,
     onRefresh: () -> Unit,
+    onOpenSetup: () -> Unit,
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -76,17 +81,22 @@ fun DiagnosticsScreen(
         if (!hasPhonePermission) {
             item(key = "perm-missing") {
                 Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                    ),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(
-                        text = stringResource(R.string.diag_phone_permission_needed),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
+                    Column(
                         modifier = Modifier.padding(16.dp),
-                    )
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.diag_phone_permission_needed),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                        Button(onClick = onOpenSetup) {
+                            Text(stringResource(R.string.diag_open_setup))
+                        }
+                    }
                 }
             }
         } else if (snapshot.sims.isEmpty()) {
@@ -118,16 +128,20 @@ fun DiagnosticsScreen(
                     )
                     MetricRow(
                         label = stringResource(R.string.cond_airplane),
-                        value = if (snapshot.airplaneModeOn) stringResource(R.string.toggle_state_on) else stringResource(R.string.toggle_state_off),
+                        value = if (snapshot.airplaneModeOn) {
+                            stringResource(R.string.toggle_state_on)
+                        } else {
+                            stringResource(R.string.toggle_state_off)
+                        },
+                        valueColor = if (snapshot.airplaneModeOn) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.secondary
+                        },
                     )
                     MetricRow(
                         label = stringResource(R.string.cond_wifi),
-                        value = buildString {
-                            append(if (snapshot.wifi.enabled) "Enabled" else "Disabled")
-                            if (snapshot.wifi.connected) append(" • Connected")
-                            if (snapshot.wifi.validated) append(" • Validated")
-                            snapshot.wifi.ssid?.let { append(" ($it)") }
-                        },
+                        value = DiagnosticDisplayHelper.wifiSummary(snapshot.wifi),
                     )
                 }
             }
@@ -151,7 +165,7 @@ fun DiagnosticsScreen(
                     )
                     MetricRow(
                         label = stringResource(R.string.cond_charging_state),
-                        value = "${bat.chargingStatus.name} (${bat.powerSource.name})",
+                        value = "${DiagnosticDisplayHelper.chargingStatusLabel(bat.chargingStatus)} • ${DiagnosticDisplayHelper.powerSourceLabel(bat.powerSource)}",
                     )
                     bat.temperatureTenthsC?.let { tenths ->
                         MetricRow(
@@ -165,9 +179,7 @@ fun DiagnosticsScreen(
 
         item(key = "api-transparency-note") {
             Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                ),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
@@ -189,6 +201,14 @@ fun DiagnosticsScreen(
 
 @Composable
 private fun SimDiagnosticCard(sim: SimSnapshot) {
+    val serviceColor = when (sim.serviceState) {
+        CellularServiceState.IN_SERVICE -> MaterialTheme.colorScheme.secondary
+        CellularServiceState.OUT_OF_SERVICE,
+        CellularServiceState.POWER_OFF,
+        -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
     OutlinedCard(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -212,12 +232,13 @@ private fun SimDiagnosticCard(sim: SimSnapshot) {
 
             MetricRow(
                 label = stringResource(R.string.cond_cellular),
-                value = sim.serviceState.name,
+                value = DiagnosticDisplayHelper.serviceStateLabel(sim.serviceState),
+                valueColor = serviceColor,
             )
             MetricRow(
                 label = stringResource(R.string.diag_signal),
                 value = buildString {
-                    append(if (sim.signalLevel >= 0) "${sim.signalLevel}/4 bars" else "—")
+                    append(if (sim.signalLevel >= 0) "${sim.signalLevel}/4" else "—")
                     sim.signalDbm?.let { append(" ($it dBm)") }
                 },
             )
@@ -247,18 +268,11 @@ private fun CapabilityRow(label: String, reading: CapabilityReading) {
         CapabilityState.UNKNOWN -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     Column {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(text = label, style = MaterialTheme.typography.bodyMedium)
-            Text(
-                text = "${reading.state.name} (${reading.confidence.name})",
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = stateColor,
-            )
-        }
+        MetricRow(
+            label = label,
+            value = "${DiagnosticDisplayHelper.capabilityStateLabel(reading.state)} (${DiagnosticDisplayHelper.confidenceLabel(reading.confidence)})",
+            valueColor = stateColor,
+        )
         if (reading.detail.isNotBlank()) {
             Text(
                 text = "${reading.source.name}: ${reading.detail}",
@@ -266,20 +280,5 @@ private fun CapabilityRow(label: String, reading: CapabilityReading) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-    }
-}
-
-@Composable
-private fun MetricRow(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(text = label, style = MaterialTheme.typography.bodyMedium)
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-        )
     }
 }

@@ -214,4 +214,46 @@ class RuleStateMachineTest {
             .firstOrNull { it.rule.id == restore.id }
         assertNotNull(restoreTrigger)
     }
+
+    @Test
+    fun restoreRuleDoesNotFireSpuriouslyOnHealthyStartupBaseline() {
+        val machine = RuleStateMachine()
+        val alert = signalAlertRule()
+        val restore = signalRestoreRule()
+        val rules = listOf(alert, restore)
+
+        var states = emptyMap<String, RuleRuntimeState>()
+        var prev: DeviceSnapshot? = null
+
+        fun eval(snap: DeviceSnapshot): List<EngineCommand> {
+            val res = machine.evaluate(rules, states, prev, snap, snap.timestampMs)
+            states = res.runtimeStates
+            prev = snap
+            return res.commands
+        }
+
+        // Monitoring starts while phone already has healthy signal -> Restore rule must NOT fire!
+        assertTrue(eval(snapshot(1_000L, sim1Service = CellularServiceState.IN_SERVICE)).isEmpty())
+        assertTrue(eval(snapshot(5_000L, sim1Service = CellularServiceState.IN_SERVICE)).isEmpty())
+        assertEquals(RuleLifecyclePhase.ACKNOWLEDGED, states[restore.id]?.phase)
+
+        // Now a real outage happens -> alert fires, restore resets to IDLE
+        eval(snapshot(10_000L, sim1Service = CellularServiceState.OUT_OF_SERVICE))
+        val alertFire = eval(snapshot(12_500L, sim1Service = CellularServiceState.OUT_OF_SERVICE))
+            .filterIsInstance<EngineCommand.TriggerRule>()
+        assertEquals(1, alertFire.size)
+        assertEquals(alert.id, alertFire.single().rule.id)
+
+        // Service returns -> Restore rule DOES fire now and cancels the active alert!
+        eval(snapshot(20_000L, sim1Service = CellularServiceState.IN_SERVICE))
+        val restoreCommands = eval(snapshot(21_500L, sim1Service = CellularServiceState.IN_SERVICE))
+        assertNotNull(
+            restoreCommands.filterIsInstance<EngineCommand.CancelRuleAlert>()
+                .firstOrNull { it.ruleId == alert.id },
+        )
+        assertNotNull(
+            restoreCommands.filterIsInstance<EngineCommand.TriggerRule>()
+                .firstOrNull { it.rule.id == restore.id },
+        )
+    }
 }

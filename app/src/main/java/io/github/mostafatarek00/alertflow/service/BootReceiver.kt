@@ -4,7 +4,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import io.github.mostafatarek00.alertflow.AlertFlowApp
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -20,7 +19,7 @@ class BootReceiver : BroadcastReceiver() {
 
         val app = context.applicationContext as? AlertFlowApp ?: return
         val pending = goAsync()
-        CoroutineScope(Dispatchers.IO).launch {
+        app.appScope.launch(Dispatchers.IO) {
             try {
                 val settings = app.settingsRepository.currentSettings()
                 if (settings.monitoringEnabled) {

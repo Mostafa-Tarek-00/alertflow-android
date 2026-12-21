@@ -5,6 +5,7 @@ import io.github.mostafatarek00.alertflow.domain.model.AlertEventKind
 import io.github.mostafatarek00.alertflow.domain.model.DeviceSnapshot
 import io.github.mostafatarek00.alertflow.domain.model.Rule
 import io.github.mostafatarek00.alertflow.domain.model.RuleLifecyclePhase
+import io.github.mostafatarek00.alertflow.domain.model.RuleRole
 import io.github.mostafatarek00.alertflow.domain.model.RuleRuntimeState
 
 sealed interface EngineCommand {
@@ -114,6 +115,9 @@ class RuleStateMachine(
                     commands = commands,
                 )
             }
+            if (!state.hasSeenBaseline) {
+                state = state.copy(hasSeenBaseline = true)
+            }
 
             // Re-post clearable alert notification once Wi-Fi reconnects after a drop/bounce.
             if (state.phase == RuleLifecyclePhase.ACTIVE &&
@@ -209,106 +213,137 @@ class RuleStateMachine(
     ): RuleRuntimeState {
         var updated = state.copy(conditionFalseSinceMs = null)
 
+        // Prevent Restore rules from firing spuriously on the initial healthy baseline when monitoring starts.
+        if (rule.role == RuleRole.RESTORE && !updated.hasSeenBaseline) {
+            val hasLinkedActiveAlert = rule.linkedCancelRuleIds.any { targetId ->
+                val targetPhase = states[targetId]?.phase
+                targetPhase == RuleLifecyclePhase.ACTIVE || targetPhase == RuleLifecyclePhase.ACKNOWLEDGED
+            }
+            if (!hasLinkedActiveAlert) {
+                return updated.copy(
+                    phase = RuleLifecyclePhase.ACKNOWLEDGED,
+                    hasSeenBaseline = true,
+                )
+            }
+        }
+
         when (updated.phase) {
-            RuleLifecyclePhase.ACTIVE,
-            RuleLifecyclePhase.ACKNOWLEDGED,
-            -> return updated
+            RuleLifecyclePhase.ACTIVE -> return updated
+            RuleLifecyclePhase.ACKNOWLEDGED -> {
+                // Allow a Restore rule to re-fire if a linked Alert rule became active again.
+                val linkedActive = rule.role == RuleRole.RESTORE && rule.linkedCancelRuleIds.any { targetId ->
+                    states[targetId]?.phase == RuleLifecyclePhase.ACTIVE
+                }
+                if (!linkedActive) return updated
+                updated = updated.copy(phase = RuleLifecyclePhase.IDLE, conditionTrueSinceMs = nowMs)
+            }
 
             RuleLifecyclePhase.IDLE,
             RuleLifecyclePhase.DEBOUNCING,
-            -> {
-                val cooldownMs = rule.delivery.cooldownSec.coerceAtLeast(0) * 1000L
-                if (updated.lastEpisodeEndedMs > 0L && (nowMs - updated.lastEpisodeEndedMs) < cooldownMs) {
-                    return updated.copy(phase = RuleLifecyclePhase.DEBOUNCING, conditionTrueSinceMs = updated.conditionTrueSinceMs ?: nowMs)
-                }
+            -> Unit
+        }
 
-                val trueSince = updated.conditionTrueSinceMs ?: nowMs
-                val readyAtMs = triggerReadyAtMs(rule, trueSince)
-                if (nowMs < readyAtMs) {
-                    return updated.copy(
-                        phase = RuleLifecyclePhase.DEBOUNCING,
-                        conditionTrueSinceMs = trueSince,
-                    )
-                }
+        val cooldownMs = rule.delivery.cooldownSec.coerceAtLeast(0) * 1000L
+        if (updated.lastEpisodeEndedMs > 0L && (nowMs - updated.lastEpisodeEndedMs) < cooldownMs) {
+            return updated.copy(
+                phase = RuleLifecyclePhase.DEBOUNCING,
+                conditionTrueSinceMs = updated.conditionTrueSinceMs ?: nowMs,
+            )
+        }
 
-                val formatted = TemplateFormatter.format(rule, snapshot)
-                val previousId = updated.activeNotificationId
-                val nextId = allocateNotificationId()
+        val trueSince = updated.conditionTrueSinceMs ?: nowMs
+        val readyAtMs = triggerReadyAtMs(rule, trueSince)
+        if (nowMs < readyAtMs) {
+            return updated.copy(
+                phase = RuleLifecyclePhase.DEBOUNCING,
+                conditionTrueSinceMs = trueSince,
+            )
+        }
 
-                // Disarm battery hysteresis keys once the rule actually fires.
-                val disarmedBattery = updated.batteryArmed.toMutableMap()
-                eval.batteryConditionKeys.forEach { key -> disarmedBattery[key] = false }
+        val formatted = TemplateFormatter.format(rule, snapshot)
+        val previousId = updated.activeNotificationId
+        val nextId = allocateNotificationId()
 
-                val needsWifiSync = rule.delivery.reNotifyOnWifiReconnect &&
-                    rule.notification.enabled &&
-                    (!snapshot.wifi.connected || !snapshot.wifi.validated)
+        // Disarm battery hysteresis keys once the rule actually fires.
+        val disarmedBattery = updated.batteryArmed.toMutableMap()
+        eval.batteryConditionKeys.forEach { key -> disarmedBattery[key] = false }
 
-                updated = updated.copy(
-                    phase = RuleLifecyclePhase.ACTIVE,
-                    conditionTrueSinceMs = trueSince,
-                    lastTriggeredMs = nowMs,
-                    activeNotificationId = nextId,
-                    pendingWifiRenotify = needsWifiSync,
-                    batteryArmed = disarmedBattery,
-                )
+        val needsWifiSync = rule.delivery.reNotifyOnWifiReconnect &&
+            rule.notification.enabled &&
+            (!snapshot.wifi.connected || !snapshot.wifi.validated)
 
-                // Cancel and cleanly reset any linked alert rules (prevents stuck silenced states!).
-                for (targetId in rule.linkedCancelRuleIds) {
-                    if (targetId == rule.id) continue
-                    val targetState = states[targetId]
-                    if (targetState != null) {
-                        if (targetState.phase == RuleLifecyclePhase.ACTIVE || targetState.activeNotificationId != null) {
-                            commands.add(
-                                EngineCommand.CancelRuleAlert(
-                                    ruleId = targetId,
-                                    notificationId = targetState.activeNotificationId,
-                                    reason = AlertEventKind.STOPPED_BY_RESTORE,
-                                ),
-                            )
-                            commands.add(
-                                EngineCommand.RecordEvent(
-                                    AlertEvent(
-                                        id = nextEventId(nowMs),
-                                        timestampMs = nowMs,
-                                        ruleId = targetId,
-                                        ruleName = targetId,
-                                        kind = AlertEventKind.STOPPED_BY_RESTORE,
-                                        detail = "Cleared by restore rule: ${rule.name}",
-                                    ),
-                                ),
-                            )
-                        }
-                        states[targetId] = RuleRuntimeState(
-                            phase = RuleLifecyclePhase.IDLE,
-                            lastEpisodeEndedMs = nowMs,
-                            batteryArmed = targetState.batteryArmed,
-                        )
-                    }
-                }
+        updated = updated.copy(
+            phase = RuleLifecyclePhase.ACTIVE,
+            hasSeenBaseline = true,
+            conditionTrueSinceMs = trueSince,
+            lastTriggeredMs = nowMs,
+            activeNotificationId = nextId,
+            pendingWifiRenotify = needsWifiSync,
+            batteryArmed = disarmedBattery,
+        )
 
+        cancelLinkedRules(rule, states, commands, nowMs)
+
+        commands.add(
+            EngineCommand.TriggerRule(
+                rule = rule,
+                title = formatted.title,
+                body = formatted.body,
+                notificationId = nextId,
+                previousNotificationId = previousId,
+                isWifiRenotify = false,
+            ),
+        )
+        commands.add(
+            EngineCommand.RecordEvent(
+                newEvent(
+                    nowMs = nowMs,
+                    rule = rule,
+                    kind = AlertEventKind.TRIGGERED,
+                    title = formatted.title,
+                    detail = formatted.body,
+                ),
+            ),
+        )
+        return updated
+    }
+
+    private fun cancelLinkedRules(
+        rule: Rule,
+        states: MutableMap<String, RuleRuntimeState>,
+        commands: MutableList<EngineCommand>,
+        nowMs: Long,
+    ) {
+        for (targetId in rule.linkedCancelRuleIds) {
+            if (targetId == rule.id) continue
+            val targetState = states[targetId] ?: continue
+            if (targetState.phase == RuleLifecyclePhase.ACTIVE || targetState.activeNotificationId != null) {
                 commands.add(
-                    EngineCommand.TriggerRule(
-                        rule = rule,
-                        title = formatted.title,
-                        body = formatted.body,
-                        notificationId = nextId,
-                        previousNotificationId = previousId,
-                        isWifiRenotify = false,
+                    EngineCommand.CancelRuleAlert(
+                        ruleId = targetId,
+                        notificationId = targetState.activeNotificationId,
+                        reason = AlertEventKind.STOPPED_BY_RESTORE,
                     ),
                 )
                 commands.add(
                     EngineCommand.RecordEvent(
-                        newEvent(
-                            nowMs = nowMs,
-                            rule = rule,
-                            kind = AlertEventKind.TRIGGERED,
-                            title = formatted.title,
-                            detail = formatted.body,
+                        AlertEvent(
+                            id = nextEventId(nowMs),
+                            timestampMs = nowMs,
+                            ruleId = targetId,
+                            ruleName = targetId,
+                            kind = AlertEventKind.STOPPED_BY_RESTORE,
+                            detail = "Cleared by restore rule: ${rule.name}",
                         ),
                     ),
                 )
-                return updated
             }
+            states[targetId] = RuleRuntimeState(
+                phase = RuleLifecyclePhase.IDLE,
+                hasSeenBaseline = true,
+                lastEpisodeEndedMs = nowMs,
+                batteryArmed = targetState.batteryArmed,
+            )
         }
     }
 

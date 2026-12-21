@@ -1,11 +1,9 @@
 package io.github.mostafatarek00.alertflow.monitor
 
-import android.Manifest
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -15,6 +13,7 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import androidx.core.content.ContextCompat
 import io.github.mostafatarek00.alertflow.domain.model.WifiSnapshot
+import io.github.mostafatarek00.alertflow.utils.PermissionUtils
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -128,11 +127,7 @@ class WifiMonitor(private val context: Context) {
     }
 
     private fun extractSsid(caps: NetworkCapabilities?): String? {
-        val hasFineLocation = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.ACCESS_FINE_LOCATION,
-        ) == PackageManager.PERMISSION_GRANTED
-        if (!hasFineLocation) return null
+        if (!PermissionUtils.hasFineLocation(context)) return null
 
         val raw = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             (caps?.transportInfo as? WifiInfo)?.ssid

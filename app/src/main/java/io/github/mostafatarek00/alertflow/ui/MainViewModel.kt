@@ -6,6 +6,7 @@ import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.mostafatarek00.alertflow.AlertFlowApp
+import io.github.mostafatarek00.alertflow.R
 import io.github.mostafatarek00.alertflow.data.AppSettings
 import io.github.mostafatarek00.alertflow.domain.model.AlertEvent
 import io.github.mostafatarek00.alertflow.domain.model.DeviceSnapshot
@@ -31,15 +32,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val activeAlerts: StateFlow<Map<String, ActiveAlertInfo>> = coordinator.activeAlerts
     val isMonitoringActive: StateFlow<Boolean> = coordinator.isMonitoringActive
     val events: StateFlow<List<AlertEvent>> = app.eventLogRepository.events
+    val shizukuStatus: StateFlow<ShizukuStatus> = coordinator.shizukuStatus
 
     val settings: StateFlow<AppSettings> = app.settingsRepository.settings.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = AppSettings(),
     )
-
-    private val _shizukuStatus = MutableStateFlow(coordinator.stateAggregator.shizukuImsProbe.status())
-    val shizukuStatus: StateFlow<ShizukuStatus> = _shizukuStatus.asStateFlow()
 
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
@@ -58,7 +57,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (enabled) {
                 val started = MonitoringService.start(app)
                 if (!started) {
-                    showMessage("Unable to start background service. Check battery/notification settings.")
+                    showMessage(app.getString(R.string.monitor_start_failed))
                 }
             } else {
                 MonitoringService.stop(app)
@@ -67,9 +66,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun upsertRule(rule: Rule) {
-        viewModelScope.launch {
-            app.ruleRepository.upsert(rule)
-        }
+        viewModelScope.launch { app.ruleRepository.upsert(rule) }
     }
 
     fun deleteRule(ruleId: String) {
@@ -80,15 +77,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleRuleEnabled(ruleId: String, enabled: Boolean) {
-        viewModelScope.launch {
-            app.ruleRepository.setEnabled(ruleId, enabled)
-        }
+        viewModelScope.launch { app.ruleRepository.setEnabled(ruleId, enabled) }
     }
 
     fun addTemplate(template: RuleTemplate) {
-        viewModelScope.launch {
-            app.ruleRepository.addTemplate(template)
-        }
+        viewModelScope.launch { app.ruleRepository.addTemplate(template) }
     }
 
     fun testRule(rule: Rule) {
@@ -104,7 +97,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refreshDiagnostics() {
-        _shizukuStatus.value = coordinator.stateAggregator.shizukuImsProbe.status()
         coordinator.stateAggregator.refreshNow()
     }
 
@@ -117,7 +109,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun requestShizukuPermission() {
         coordinator.stateAggregator.shizukuImsProbe.requestPermission()
-        _shizukuStatus.value = coordinator.stateAggregator.shizukuImsProbe.status()
     }
 
     fun setLanguageTag(tag: String) {
@@ -142,10 +133,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearHistory() {
-        viewModelScope.launch {
-            app.eventLogRepository.clear()
-        }
+        viewModelScope.launch { app.eventLogRepository.clear() }
     }
-
-    fun canUseFullScreenIntent(): Boolean = coordinator.notificationManager.canUseFullScreenIntent()
 }

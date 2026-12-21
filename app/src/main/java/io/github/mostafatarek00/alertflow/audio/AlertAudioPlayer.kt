@@ -8,10 +8,12 @@ import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.net.Uri
 import androidx.core.net.toUri
+import io.github.mostafatarek00.alertflow.domain.codec.RuleBundleCodec
 import io.github.mostafatarek00.alertflow.domain.model.AlertAudioStream
 import io.github.mostafatarek00.alertflow.domain.model.PlaybackMode
 import io.github.mostafatarek00.alertflow.domain.model.SoundConfig
 import io.github.mostafatarek00.alertflow.domain.model.SoundSourceType
+import io.github.mostafatarek00.alertflow.domain.model.VibrationPattern
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,8 +28,14 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
 
+/**
+ * Token-guarded, mutex-serialized alert audio player.
+ * Prevents concurrent MediaPlayer leaks and guarantees a cancelled playback can never
+ * clobber a newer playback's audio focus, vibration, or volume restore state.
+ */
 class AlertAudioPlayer(
     private val context: Context,
     private val scope: CoroutineScope,
@@ -35,7 +43,10 @@ class AlertAudioPlayer(
     private val vibrationController: VibrationController,
 ) {
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    private val mutex = Mutex()
+    private val lifecycleMutex = Mutex()
+    private val playerLock = Any()
+    private val tokenGenerator = AtomicLong(0L)
+    private val activeToken = AtomicLong(0L)
 
     private var playbackJob: Job? = null
     private var currentPlayer: MediaPlayer? = null
@@ -46,82 +57,91 @@ class AlertAudioPlayer(
 
     fun startPlayback(ruleId: String, config: SoundConfig, onCompleted: () -> Unit = {}) {
         scope.launch {
-            stopInternal()
-            if (config.playbackMode == PlaybackMode.SILENT) {
-                if (config.vibration != io.github.mostafatarek00.alertflow.domain.model.VibrationPattern.NONE) {
-                    vibrationController.start(config.vibration, repeat = false)
+            lifecycleMutex.withLock {
+                stopLocked()
+                val myToken = tokenGenerator.incrementAndGet()
+                activeToken.set(myToken)
+
+                if (config.playbackMode == PlaybackMode.SILENT) {
+                    if (config.vibration != VibrationPattern.NONE) {
+                        vibrationController.start(config.vibration, repeat = false)
+                    }
+                    activeToken.compareAndSet(myToken, 0L)
+                    onCompleted()
+                    return@withLock
                 }
-                onCompleted()
-                return@launch
-            }
 
-            _playingRuleId.value = ruleId
-            val targetStream = effectiveStream(config)
-            val attributes = buildAudioAttributes(targetStream)
+                _playingRuleId.value = ruleId
+                val targetStream = effectiveStream(config)
+                val attributes = buildAudioAttributes(targetStream)
 
-            config.overrideVolumePercent?.let { pct ->
-                volumeRestoreGuard.applyOverride(targetStream, pct)
-            }
-            requestFocus(attributes)
-            vibrationController.start(
-                pattern = config.vibration,
-                repeat = config.playbackMode == PlaybackMode.LOOP_UNTIL_STOPPED,
-            )
+                config.overrideVolumePercent?.let { pct ->
+                    volumeRestoreGuard.applyOverride(targetStream, pct)
+                }
+                requestFocus(attributes)
+                vibrationController.start(
+                    pattern = config.vibration,
+                    repeat = config.playbackMode == PlaybackMode.LOOP_UNTIL_STOPPED,
+                )
 
-            val uri = resolveSoundUri(config)
-            val job = scope.launch(Dispatchers.IO) {
-                try {
-                    val pauseMs = config.pauseBetweenPlaysSec.coerceIn(0, 30) * 1000L
-                    when (config.playbackMode) {
-                        PlaybackMode.LOOP_UNTIL_STOPPED -> {
-                            while (isActive) {
-                                playOneCycle(uri, attributes, loopNatively = (pauseMs == 0L))
-                                if (pauseMs > 0L) delay(pauseMs)
+                val uri = resolveSoundUri(config)
+                playbackJob = scope.launch(Dispatchers.IO) {
+                    try {
+                        val pauseMs = config.pauseBetweenPlaysSec.coerceIn(0, 30) * 1000L
+                        when (config.playbackMode) {
+                            PlaybackMode.LOOP_UNTIL_STOPPED -> {
+                                while (isActive && activeToken.get() == myToken) {
+                                    playOneCycle(uri, attributes, loopNatively = (pauseMs == 0L))
+                                    if (pauseMs > 0L) delay(pauseMs)
+                                }
                             }
-                        }
-                        PlaybackMode.REPEAT_N_TIMES -> {
-                            val total = config.repeatCount.coerceIn(1, 20)
-                            for (i in 0 until total) {
-                                if (!isActive) break
+                            PlaybackMode.REPEAT_N_TIMES -> {
+                                val total = config.repeatCount.coerceIn(1, 20)
+                                for (i in 0 until total) {
+                                    if (!isActive || activeToken.get() != myToken) break
+                                    playOneCycle(uri, attributes, loopNatively = false)
+                                    if (i < total - 1 && pauseMs > 0L) delay(pauseMs)
+                                }
+                            }
+                            PlaybackMode.PLAY_ONCE -> {
                                 playOneCycle(uri, attributes, loopNatively = false)
-                                if (i < total - 1 && pauseMs > 0L) delay(pauseMs)
                             }
+                            PlaybackMode.SILENT -> Unit
                         }
-                        PlaybackMode.PLAY_ONCE -> {
-                            playOneCycle(uri, attributes, loopNatively = false)
-                        }
-                        PlaybackMode.SILENT -> Unit
-                    }
-                } catch (_: CancellationException) {
-                    // Expected on user stop / restore cancel
-                } finally {
-                    withContext(Dispatchers.Main.immediate) {
-                        if (_playingRuleId.value == ruleId) {
-                            cleanupResources()
-                            _playingRuleId.value = null
-                            onCompleted()
+                    } catch (_: CancellationException) {
+                        // Expected on user stop / linked restore cancel
+                    } finally {
+                        withContext(Dispatchers.Main.immediate) {
+                            lifecycleMutex.withLock {
+                                if (activeToken.get() == myToken) {
+                                    activeToken.set(0L)
+                                    playbackJob = null
+                                    cleanupResources()
+                                    _playingRuleId.value = null
+                                    onCompleted()
+                                }
+                            }
                         }
                     }
                 }
             }
-            mutex.withLock { playbackJob = job }
         }
     }
 
     fun stop(ruleId: String? = null) {
         scope.launch {
-            if (ruleId == null || _playingRuleId.value == ruleId) {
-                stopInternal()
+            lifecycleMutex.withLock {
+                if (ruleId == null || _playingRuleId.value == ruleId) {
+                    stopLocked()
+                }
             }
         }
     }
 
-    private suspend fun stopInternal() {
-        val jobToCancel = mutex.withLock {
-            val job = playbackJob
-            playbackJob = null
-            job
-        }
+    private suspend fun stopLocked() {
+        activeToken.set(0L)
+        val jobToCancel = playbackJob
+        playbackJob = null
         releasePlayer()
         jobToCancel?.cancel()
         cleanupResources()
@@ -142,46 +162,62 @@ class AlertAudioPlayer(
     ) {
         suspendCancellableCoroutine { cont ->
             val player = MediaPlayer()
-            currentPlayer = player
+            synchronized(playerLock) {
+                currentPlayer = player
+            }
 
-            cont.invokeOnCancellation {
+            fun finishOnce() {
+                synchronized(playerLock) {
+                    if (currentPlayer === player) currentPlayer = null
+                }
                 runCatching {
                     if (player.isPlaying) player.stop()
                     player.release()
                 }
-                if (currentPlayer === player) currentPlayer = null
+                if (cont.isActive) cont.resume(Unit)
+            }
+
+            cont.invokeOnCancellation {
+                synchronized(playerLock) {
+                    if (currentPlayer === player) currentPlayer = null
+                }
+                runCatching {
+                    if (player.isPlaying) player.stop()
+                    player.release()
+                }
             }
 
             try {
                 player.setAudioAttributes(attributes)
                 player.setDataSource(context, uri)
                 player.isLooping = loopNatively
-                player.setOnCompletionListener { mp ->
-                    if (!loopNatively) {
-                        runCatching { mp.release() }
-                        if (currentPlayer === mp) currentPlayer = null
-                        if (cont.isActive) cont.resume(Unit)
-                    }
+                player.setOnCompletionListener {
+                    if (!loopNatively) finishOnce()
                 }
-                player.setOnErrorListener { mp, _, _ ->
-                    runCatching { mp.release() }
-                    if (currentPlayer === mp) currentPlayer = null
-                    if (cont.isActive) cont.resume(Unit)
+                player.setOnErrorListener { _, _, _ ->
+                    finishOnce()
                     true
                 }
-                player.prepare()
-                player.start()
+                player.setOnPreparedListener { mp ->
+                    if (cont.isActive) {
+                        runCatching { mp.start() }.onFailure { finishOnce() }
+                    } else {
+                        finishOnce()
+                    }
+                }
+                player.prepareAsync()
             } catch (_: Exception) {
-                runCatching { player.release() }
-                if (currentPlayer === player) currentPlayer = null
-                if (cont.isActive) cont.resume(Unit)
+                finishOnce()
             }
         }
     }
 
     private fun releasePlayer() {
-        val player = currentPlayer ?: return
-        currentPlayer = null
+        val player = synchronized(playerLock) {
+            val p = currentPlayer
+            currentPlayer = null
+            p
+        } ?: return
         runCatching {
             if (player.isPlaying) player.stop()
             player.release()
@@ -212,7 +248,9 @@ class AlertAudioPlayer(
             SoundSourceType.DEFAULT_NOTIFICATION ->
                 RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
             SoundSourceType.CUSTOM_URI ->
-                config.customUri?.takeIf { it.isNotBlank() }?.let { runCatching { it.toUri() }.getOrNull() }
+                RuleBundleCodec.sanitizeAudioUri(config.customUri)?.let {
+                    runCatching { it.toUri() }.getOrNull()
+                }
         }
         return candidate
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)

@@ -8,6 +8,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 class DeviceStateAggregator(
@@ -31,9 +33,11 @@ class DeviceStateAggregator(
 
     private val _snapshot = MutableStateFlow(DeviceSnapshot())
     val snapshot: StateFlow<DeviceSnapshot> = _snapshot.asStateFlow()
+    val shizukuStatus: StateFlow<ShizukuStatus> = shizukuImsProbe.statusFlow
 
     private var started = false
     private var collectJob: Job? = null
+    private var imsReprobeTriggerJob: Job? = null
 
     fun start() {
         if (started) return
@@ -63,6 +67,18 @@ class DeviceStateAggregator(
                 _snapshot.value = combined
             }
         }
+
+        // Re-probe IMS whenever Wi-Fi connectivity or Airplane Mode flips so VoWiFi status updates immediately.
+        imsReprobeTriggerJob = scope.launch {
+            combine(
+                wifiMonitor.state.map { it.connected }.distinctUntilChanged(),
+                airplaneMonitor.airplaneModeOn,
+            ) { wifiConnected, airplaneOn -> wifiConnected to airplaneOn }
+                .distinctUntilChanged()
+                .collect {
+                    telephonyMonitor.requestReprobe()
+                }
+        }
     }
 
     fun stop() {
@@ -70,6 +86,8 @@ class DeviceStateAggregator(
         started = false
         collectJob?.cancel()
         collectJob = null
+        imsReprobeTriggerJob?.cancel()
+        imsReprobeTriggerJob = null
         telephonyMonitor.stop()
         wifiMonitor.stop()
         airplaneMonitor.stop()

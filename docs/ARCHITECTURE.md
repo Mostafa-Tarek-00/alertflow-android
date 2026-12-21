@@ -1,12 +1,38 @@
 # AlertFlow Architecture
 
-AlertFlow follows a strict layered architecture designed for fast pure-JVM unit testing, zero framework coupling in the rule engine, and plugin-style extensibility for future trigger domains (e.g., VIP App Notifications, Bluetooth, Schedules).
+AlertFlow follows a strict layered architecture designed for fast pure-JVM unit testing, zero framework coupling in the rule engine, clear separation between reusable utilities/helpers/components, and plugin-style extensibility for future trigger domains (e.g., VIP App Notifications, Bluetooth, Schedules).
+
+## Package Layout
+
+```text
+io.github.mostafatarek00.alertflow/
+├── utils/       # AtomicFileStore, DocumentIoUtils (bounded async SAF I/O), PermissionUtils, TimeFormatUtils
+├── helpers/     # SystemSettingsHelper, RuleDisplayHelper, DiagnosticDisplayHelper
+├── domain/      # Pure Kotlin (zero android.* imports -> fast JVM unit tests)
+│   ├── model/   # DeviceSnapshot, SimSnapshot, TriStateCapability, Condition, Rule, RuleRuntimeState
+│   ├── engine/  # RuleStateMachine, ConditionEvaluator, SimMatcher, BatteryHysteresis, TemplateFormatter, ShizukuImsParser
+│   ├── plugin/  # TriggerPluginRegistry, BuiltinTemplates
+│   └── codec/   # RuleBundleCodec (schema validation, nesting depth & URI scheme hardening)
+├── data/        # AppSettingsRepository (DataStore), RuleRepository, EventLogRepository
+├── monitor/     # DeviceStateAggregator, TelephonyMonitor, ImsProbe, ShizukuImsProbe, ImsDumpUserService, WifiMonitor, AirplaneModeMonitor, BatteryMonitor
+├── audio/       # AlertAudioPlayer (token-guarded, mutex-serialized), VolumeRestoreGuard, VibrationController
+├── service/     # MonitoringService (specialUse), AlertCoordinator, AlertNotificationManager, AlertActionReceiver, BootReceiver
+└── ui/
+    ├── theme/       # Material 3 Dynamic Color theme
+    ├── components/  # CommonControls, LifecycleHelpers, RuleCard, TemplatesDialog, ConditionGroupEditor, ConditionCardEditor, RuleEditorSections
+    ├── rules/       # RulesScreen, RuleEditorScreen
+    ├── diagnostics/ # DiagnosticsScreen
+    ├── setup/       # SetupScreen
+    ├── settings/    # SettingsAndHistoryScreen
+    └── alert/       # LockScreenAlertActivity
+```
 
 ## Layer Overview
 
 ```mermaid
 flowchart TD
-    UI["ui/ (Jetpack Compose Material 3 + LockScreenAlertActivity)"]
+    UI["ui/ (Screens + ui/components/)"]
+    HLP["helpers/ & utils/"]
     VM["MainViewModel"]
     SVC["service/ (MonitoringService, AlertCoordinator, AlertNotificationManager, BootReceiver)"]
     AUD["audio/ (AlertAudioPlayer, VolumeRestoreGuard, VibrationController)"]
@@ -14,11 +40,13 @@ flowchart TD
     DOM["domain/ (Pure Kotlin — Zero android.* imports)"]
     DATA["data/ (AppSettingsRepository, RuleRepository, EventLogRepository)"]
 
+    UI --> HLP
     UI --> VM --> SVC
     SVC --> DOM
     SVC --> AUD
     SVC --> DATA
     MON --> SVC
+    DATA --> HLP
     DATA --> VM
 ```
 
@@ -36,17 +64,10 @@ stateDiagram-v2
     ACKNOWLEDGED --> IDLE: Condition clears (resetDebounceSec)\n(No stuck silence flag!)
 ```
 
-## Extensible Trigger Plugin Design
+## Security & Reliability Guarantees
 
-Every condition implements the `@Serializable sealed interface Condition` and registers a `ConditionPlugin<T>` inside `TriggerPluginRegistry`. Adding a new trigger category (such as a `NotificationListenerService`-based VIP message trigger, Bluetooth device matcher, or time schedule) requires only:
-1. A new `@Serializable` `Condition` subtype and snapshot field.
-2. A `ConditionPlugin` registered in `TriggerPluginRegistry`.
-3. A reactive monitor feeding `DeviceStateAggregator`.
-4. An editor card branch in `ConditionEditorComponents`.
-
-Core evaluation, state transitions, audio/volume recovery, notifications, and JSON Export/Import require no architectural changes.
-
-## Dual-Channel Notification & GSConnect Pipeline
-
-1. **`alertflow_monitor_service` (Low Importance, Silent, Ongoing):** Keeps `MonitoringService` alive (`foregroundServiceType="specialUse"` on API 34+). Because `setOngoing(true)` is set, KDE Connect ignores it.
-2. **`alertflow_alerts` (High Importance, `VISIBILITY_PUBLIC`, Clearable `setOngoing(false)`):** Every triggered alert cancels any prior notification ID first, posts a clearable notification with `deleteIntent` (Swipe-to-Stop) and `Stop` action, and optionally refreshes once Wi-Fi validates after an Airplane Mode bounce.
+- **100% Offline:** `android.permission.INTERNET` is never declared (and verified absent in the merged APK).
+- **Backup Hardening:** `android:allowBackup="false"` prevents unintentional ADB/cloud backup leaks; backup is strictly user-controlled via JSON Export / Import.
+- **Import Validation:** `DocumentIoUtils` enforces a 2 MiB read cap on `Dispatchers.IO`; `RuleBundleCodec` enforces rule count, string length, and condition nesting depth bounds and restricts custom audio URIs to `content://` / `android.resource://`.
+- **Battery Efficiency:** Standard Mode telephony monitoring is 100% callback-driven (`TelephonyCallback`) with zero periodic polling; periodic polling runs only when optional Shizuku Enhanced IMS Mode is active.
+- **Dual-Channel GSConnect Isolation:** `alertflow_monitor_service` (silent ongoing) is skipped by KDE Connect, while `alertflow_alerts` (high-priority, clearable `setOngoing(false)`, `VISIBILITY_PUBLIC`) guarantees reliable delivery and auto-dismiss sync.

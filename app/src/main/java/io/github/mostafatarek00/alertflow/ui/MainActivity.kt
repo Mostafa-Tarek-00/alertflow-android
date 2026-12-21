@@ -1,8 +1,6 @@
 package io.github.mostafatarek00.alertflow.ui
 
 import android.Manifest
-import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -38,17 +36,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.core.content.ContextCompat
 import io.github.mostafatarek00.alertflow.R
 import io.github.mostafatarek00.alertflow.domain.model.CellularStateCondition
 import io.github.mostafatarek00.alertflow.domain.model.ConditionGroup
 import io.github.mostafatarek00.alertflow.domain.model.Rule
+import io.github.mostafatarek00.alertflow.ui.components.rememberResumeTick
 import io.github.mostafatarek00.alertflow.ui.diagnostics.DiagnosticsScreen
 import io.github.mostafatarek00.alertflow.ui.rules.RuleEditorScreen
 import io.github.mostafatarek00.alertflow.ui.rules.RulesScreen
 import io.github.mostafatarek00.alertflow.ui.settings.SettingsAndHistoryScreen
 import io.github.mostafatarek00.alertflow.ui.setup.SetupScreen
 import io.github.mostafatarek00.alertflow.ui.theme.AlertFlowTheme
+import io.github.mostafatarek00.alertflow.utils.PermissionUtils
 import java.util.UUID
 
 class MainActivity : AppCompatActivity() {
@@ -95,6 +94,7 @@ private fun AlertFlowRoot(viewModel: MainViewModel) {
     var currentTab by rememberSaveable { mutableStateOf(MainTab.RULES) }
     var editingRule by remember { mutableStateOf<Rule?>(null) }
     var permissionRefreshTick by remember { mutableIntStateOf(0) }
+    val resumeTick = rememberResumeTick()
 
     val corePermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
@@ -119,27 +119,15 @@ private fun AlertFlowRoot(viewModel: MainViewModel) {
         viewModel.consumeSnackbar()
     }
 
-    val hasPhonePerm = remember(permissionRefreshTick) {
-        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) ==
-            PackageManager.PERMISSION_GRANTED
+    val hasPhonePerm = remember(permissionRefreshTick, resumeTick) {
+        PermissionUtils.hasPhoneState(context)
     }
-    val hasNotifPerm = remember(permissionRefreshTick) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-            true
-        } else {
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
-                PackageManager.PERMISSION_GRANTED
-        }
+    val hasNotifPerm = remember(permissionRefreshTick, resumeTick) {
+        PermissionUtils.hasPostNotifications(context)
     }
 
     fun requestCorePermissions() {
-        val perms = buildList {
-            add(Manifest.permission.READ_PHONE_STATE)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                add(Manifest.permission.POST_NOTIFICATIONS)
-            }
-        }.toTypedArray()
-        corePermissionLauncher.launch(perms)
+        corePermissionLauncher.launch(PermissionUtils.requiredCorePermissions())
     }
 
     val ruleBeingEdited = editingRule
@@ -152,6 +140,7 @@ private fun AlertFlowRoot(viewModel: MainViewModel) {
                 viewModel.upsertRule(updated)
                 editingRule = null
             },
+            onTestRule = { viewModel.testRule(it) },
             onCancel = { editingRule = null },
             onRequestLocationForSsid = {
                 locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
@@ -162,9 +151,7 @@ private fun AlertFlowRoot(viewModel: MainViewModel) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.app_name)) },
-            )
+            TopAppBar(title = { Text(stringResource(R.string.app_name)) })
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
@@ -231,12 +218,12 @@ private fun AlertFlowRoot(viewModel: MainViewModel) {
                     snapshot = snapshot,
                     hasPhonePermission = hasPhonePerm,
                     onRefresh = { viewModel.refreshDiagnostics() },
+                    onOpenSetup = { currentTab = MainTab.SETUP },
                 )
 
                 MainTab.SETUP -> SetupScreen(
                     hasPhonePermission = hasPhonePerm,
                     hasNotificationPermission = hasNotifPerm,
-                    canUseFullScreenIntent = viewModel.canUseFullScreenIntent(),
                     onRequestCorePermissions = ::requestCorePermissions,
                     onShowMessage = { viewModel.showMessage(it) },
                 )

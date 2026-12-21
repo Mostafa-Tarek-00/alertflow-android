@@ -22,7 +22,7 @@
 
     <application
         android:name=".AlertFlowApp"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:localeConfig="@xml/locales_config"
@@ -64,12 +64,7 @@
 
         <receiver
             android:name=".service.AlertActionReceiver"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="io.github.mostafatarek00.alertflow.action.STOP_ALERT" />
-                <action android:name="io.github.mostafatarek00.alertflow.action.STOP_ALL" />
-            </intent-filter>
-        </receiver>
+            android:exported="false" />
 
         <receiver
             android:name=".service.BootReceiver"

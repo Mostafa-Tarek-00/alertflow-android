@@ -21,6 +21,7 @@
 
     <!-- Common Actions -->
     <string name="action_save">حفظ</string>
+    <string name="action_cancel">إلغاء</string>
     <string name="action_back">رجوع</string>
     <string name="action_close">إغلاق</string>
     <string name="action_delete">حذف</string>
@@ -36,6 +37,7 @@
     <string name="monitor_toggle_title">المراقبة في الخلفية</string>
     <string name="monitor_toggle_running">تعمل عبر خدمة خلفية صامتة</string>
     <string name="monitor_toggle_paused">متوقفة — قم بالتفعيل لتشغيل القواعد تلقائياً</string>
+    <string name="monitor_start_failed">تعذر تشغيل الخدمة الخلفية. تحقق من إعدادات البطارية والإشعارات.</string>
     <string name="active_alert_banner_title">تنبيه نشط (%1$d)</string>
     <string name="rules_header_count">قواعد التنبيه (%1$d)</string>
     <string name="rules_templates">القوالب</string>
@@ -43,16 +45,30 @@
     <string name="rules_empty_title">لا توجد قواعد تنبيه بعد</string>
     <string name="rules_empty_desc">أضف قالباً جاهزاً (مثل انقطاع إشارة SIM 1 مع الإيقاف التلقائي عند العودة أو تنبيهات البطارية) أو أنشئ قاعدة مخصصة بشروط AND/OR.</string>
     <string name="rules_browse_templates">تصفح القوالب الجاهزة</string>
+    <string name="rules_delete_title">حذف القاعدة؟</string>
+    <string name="rules_delete_body">هل تريد حذف \"%1$s\"؟ سيتم أيضاً إزالة أي ربط استعادة متعلق بها.</string>
 
     <!-- Roles & Logic -->
     <string name="role_alert">قاعدة تنبيه</string>
     <string name="role_restore">قاعدة استعادة / إيقاف تلقائي</string>
     <string name="logic_and">الكل (AND)</string>
     <string name="logic_or">أي شرط (OR)</string>
+    <string name="logic_and_short">و</string>
+    <string name="logic_or_short">أو</string>
     <string name="toggle_state_on">مفعّل</string>
     <string name="toggle_state_off">معطّل</string>
     <string name="cap_active">نشط</string>
     <string name="cap_inactive">غير نشط</string>
+    <string name="cap_unknown">غير معروف</string>
+    <string name="conf_high">عالية</string>
+    <string name="conf_medium">متوسطة</string>
+    <string name="conf_low">منخفضة</string>
+    <string name="conf_none">لا يوجد</string>
+    <string name="sim_target_1">SIM 1</string>
+    <string name="sim_target_2">SIM 2</string>
+    <string name="sim_target_esim">eSIM</string>
+    <string name="sim_target_any">أي شريحة نشطة</string>
+    <string name="sim_target_all">جميع الشرائح النشطة</string>
 
     <!-- Conditions -->
     <string name="cond_cellular">إشارة الشبكة الخلوية</string>
@@ -67,6 +83,7 @@
     <string name="wifi_disabled">معطّل</string>
     <string name="wifi_connected">متصل</string>
     <string name="wifi_disconnected">غير متصل</string>
+    <string name="wifi_validated">تم التحقق</string>
 
     <string name="cell_in_service">في الخدمة</string>
     <string name="cell_out_of_service">خارج الخدمة</string>
@@ -79,6 +96,12 @@
     <string name="bat_discharging">أثناء التفريغ</string>
     <string name="bat_charging">أثناء الشحن</string>
     <string name="bat_either">في الحالتين</string>
+    <string name="bat_not_charging">لا يشحن</string>
+    <string name="power_none">بطارية</string>
+    <string name="power_ac">شاحن كهرباء</string>
+    <string name="power_usb">USB</string>
+    <string name="power_wireless">لاسلكي</string>
+    <string name="power_dock">قاعدة شحن</string>
 
     <string name="charging_plugged">توصيل الشاحن</string>
     <string name="charging_unplugged">فصل الشاحن</string>
@@ -88,6 +111,10 @@
     <string name="editor_title">تعديل القاعدة</string>
     <string name="editor_section_basics">1. الإعدادات الأساسية</string>
     <string name="editor_rule_name">اسم القاعدة</string>
+    <string name="editor_rule_name_required">أدخل اسماً للقاعدة</string>
+    <string name="editor_discard_title">تجاهل التغييرات غير المحفوظة؟</string>
+    <string name="editor_discard_body">لديك تعديلات غير محفوظة في هذه القاعدة. هل تريد تجاهلها والرجوع؟</string>
+    <string name="editor_discard_confirm">تجاهل</string>
     <string name="editor_section_conditions">2. الشروط (AND / OR)</string>
     <string name="editor_conditions_match">تطابق</string>
     <string name="editor_subgroup">مجموعة فرعية</string>
@@ -130,6 +157,8 @@
     <string name="editor_notif_title">قالب عنوان الإشعار</string>
     <string name="editor_notif_body">قالب نص الإشعار</string>
     <string name="editor_gsconnect_preview">معاينة GSConnect Call Alerts</string>
+    <string name="preview_title_prefix">العنوان:</string>
+    <string name="preview_body_prefix">النص:</string>
     <string name="editor_show_stop_action">إظهار زر إيقاف على شاشة القفل</string>
     <string name="editor_fullscreen_lock_alert">إظهار بطاقة تنبيه ملء الشاشة فوق شاشة القفل</string>
     <string name="editor_auto_dismiss_sec">إخفاء الإشعار تلقائياً بعد (ثانية، 0 = يبقى)</string>
@@ -146,6 +175,7 @@
     <string name="diag_mode_standard">الوضع: واجهات أندرويد القياسية</string>
     <string name="diag_mode_shizuku">الوضع: تشخيص IMS المحسّن (Shizuku)</string>
     <string name="diag_phone_permission_needed">يلزم إذن حالة الهاتف لقراءة بيانات الشرائح والإشارة وVoLTE وVoWiFi. يمكنك منحه من تبويب الإعداد.</string>
+    <string name="diag_open_setup">فتح الإعداد</string>
     <string name="diag_no_active_sims">لم يتم اكتشاف أي شريحة SIM أو eSIM نشطة.</string>
     <string name="diag_connectivity_card">الواي فاي ووضع الطيران</string>
     <string name="diag_battery_card">البطارية والطاقة</string>
@@ -182,12 +212,29 @@
     <string name="settings_shizuku_title">وضع IMS المحسّن (Shizuku اختياري)</string>
     <string name="settings_shizuku_desc">يستخدم Shizuku محلياً (عبر تصحيح الأخطاء اللاسلكي بدون روت) لقراءة حالة تسجيل VoLTE وVoWiFi الدقيقة عند تقييدها في الوضع القياسي.</string>
     <string name="settings_shizuku_grant">منح إذن Shizuku</string>
+    <string name="shizuku_not_running">Shizuku: غير قيد التشغيل (اختياري)</string>
+    <string name="shizuku_perm_required">Shizuku: يتطلب الإذن</string>
+    <string name="shizuku_ready">Shizuku: جاهز (فحص IMS الدقيق مفعّل)</string>
     <string name="settings_backup_title">نسخ القواعد احتياطياً (تصدير / استيراد JSON)</string>
     <string name="settings_export_json">تصدير JSON</string>
     <string name="settings_import_json">استيراد JSON</string>
     <string name="settings_export_success">تم تصدير القواعد بنجاح</string>
+    <string name="settings_export_failed">فشل التصدير</string>
     <string name="settings_import_success">تم استيراد %1$d قاعدة</string>
+    <string name="settings_import_failed">فشل الاستيراد</string>
+    <string name="settings_import_mode_title">استيراد القواعد</string>
+    <string name="settings_import_mode_body">هل تريد دمج القواعد المستوردة مع القواعد الحالية أم استبدالها بالكامل؟</string>
+    <string name="settings_import_merge">دمج</string>
+    <string name="settings_import_replace">استبدال الكل</string>
     <string name="settings_about_desc" formatted="false">تطبيق مجاني 100% ومفتوح المصدر (GPL-3.0) يعمل بالكامل بدون إنترنت (بدون إذن INTERNET) وبدون إعلانات لمراقبة الشبكات والشرائح والبطارية والتكامل مع GSConnect.</string>
     <string name="history_title">سجل الأحداث (%1$d)</string>
     <string name="history_empty">لا توجد أحداث مسجلة بعد.</string>
+    <string name="history_clear_title">مسح سجل الأحداث؟</string>
+    <string name="history_clear_body">هل تريد حذف جميع الأحداث المسجلة من هذا الجهاز؟</string>
+    <string name="event_triggered">تم التنبيه</string>
+    <string name="event_wifi_renotified">إعادة إرسال بعد الواي فاي</string>
+    <string name="event_stopped_user">تم الإيقاف بواسطة المستخدم</string>
+    <string name="event_stopped_restore">تم المسح عبر الاستعادة</string>
+    <string name="event_auto_reset">إعادة التفعيل التلقائي</string>
+    <string name="event_error">خطأ</string>
 </resources>
