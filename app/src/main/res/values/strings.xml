@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AlertFlow</string>
+
+    <!-- Navigation -->
+    <string name="nav_rules">Rules</string>
+    <string name="nav_diagnostics">Diagnostics</string>
+    <string name="nav_setup">Setup</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Notification Channels & Service -->
+    <string name="channel_monitor_name">Background Monitoring</string>
+    <string name="channel_monitor_desc">Silent persistent status notification keeping rule monitoring alive (ignored by KDE Connect).</string>
+    <string name="channel_alerts_name">Triggered Alerts</string>
+    <string name="channel_alerts_desc">High-priority clearable alert notifications visible on the lock screen and mirrored to KDE Connect / GSConnect.</string>
+    <string name="monitor_notif_title">AlertFlow Monitoring Active</string>
+    <string name="monitor_notif_watching_rules">Watching %1$d enabled rule(s)</string>
+    <string name="monitor_notif_active_alerts">%1$d active alert(s) — swipe or tap Stop to silence</string>
+    <string name="boot_resume_title">Resume AlertFlow Monitoring</string>
+    <string name="boot_resume_body">Tap to restart background monitoring after reboot.</string>
+
+    <!-- Common Actions -->
+    <string name="action_save">Save</string>
+    <string name="action_back">Back</string>
+    <string name="action_close">Close</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_edit">Edit</string>
+    <string name="action_test">Test</string>
+    <string name="action_stop">Stop</string>
+    <string name="action_stop_all_alerts">Stop All Active Alerts</string>
+    <string name="action_refresh">Refresh</string>
+    <string name="action_clear">Clear</string>
+    <string name="lock_screen_stop_close">STOP ALERT</string>
+
+    <!-- Rules Screen -->
+    <string name="monitor_toggle_title">Background Monitoring</string>
+    <string name="monitor_toggle_running">Running via silent foreground service</string>
+    <string name="monitor_toggle_paused">Paused — turn on to evaluate rules automatically</string>
+    <string name="active_alert_banner_title">Active Alert (%1$d)</string>
+    <string name="rules_header_count">Alert Rules (%1$d)</string>
+    <string name="rules_templates">Templates</string>
+    <string name="rules_new">New Rule</string>
+    <string name="rules_empty_title">No alert rules yet</string>
+    <string name="rules_empty_desc">Add a ready-made template (such as SIM 1 Signal Lost + Auto-Restore or Battery limits) or create a custom AND/OR rule.</string>
+    <string name="rules_browse_templates">Browse Built-in Templates</string>
+
+    <!-- Roles & Logic -->
+    <string name="role_alert">Alert Rule</string>
+    <string name="role_restore">Restore / Auto-Stop Rule</string>
+    <string name="logic_and">ALL (AND)</string>
+    <string name="logic_or">ANY (OR)</string>
+    <string name="toggle_state_on">ON</string>
+    <string name="toggle_state_off">OFF</string>
+    <string name="cap_active">Active</string>
+    <string name="cap_inactive">Inactive</string>
+
+    <!-- Conditions -->
+    <string name="cond_cellular">Cellular Signal</string>
+    <string name="cond_volte">VoLTE</string>
+    <string name="cond_vowifi">Wi-Fi Calling (VoWiFi)</string>
+    <string name="cond_wifi">Wi-Fi</string>
+    <string name="cond_airplane">Airplane Mode</string>
+    <string name="cond_battery_level">Battery Level</string>
+    <string name="cond_charging_state">Charging State</string>
+
+    <string name="wifi_enabled">Enabled</string>
+    <string name="wifi_disabled">Disabled</string>
+    <string name="wifi_connected">Connected</string>
+    <string name="wifi_disconnected">Disconnected</string>
+
+    <string name="cell_in_service">In Service</string>
+    <string name="cell_out_of_service">Out of Service</string>
+    <string name="cell_emergency">Emergency Only</string>
+    <string name="cell_no_signal">No Signal</string>
+    <string name="cell_power_off">Radio Off</string>
+    <string name="cell_unavailable">Unavailable (Any Loss)</string>
+    <string name="cell_signal_min">Min Signal Bars</string>
+
+    <string name="bat_discharging">Discharging</string>
+    <string name="bat_charging">Charging</string>
+    <string name="bat_either">Either</string>
+
+    <string name="charging_plugged">Charger Plugged In</string>
+    <string name="charging_unplugged">Charger Unplugged</string>
+    <string name="charging_full">Battery Full</string>
+
+    <!-- Rule Editor -->
+    <string name="editor_title">Edit Rule</string>
+    <string name="editor_section_basics">1. Basics</string>
+    <string name="editor_rule_name">Rule Name</string>
+    <string name="editor_section_conditions">2. Conditions (AND / OR)</string>
+    <string name="editor_conditions_match">Match</string>
+    <string name="editor_subgroup">Sub-Group</string>
+    <string name="editor_no_conditions_hint">Add at least one condition before saving.</string>
+    <string name="editor_add_condition">Add Condition</string>
+    <string name="editor_add_subgroup">Add Nested AND/OR Group</string>
+    <string name="editor_wifi_ssid_optional">Optional Wi-Fi SSID filter</string>
+    <string name="editor_grant_ssid_location">Grant Optional Location for SSID</string>
+    <string name="editor_treat_unknown_inactive">Treat OEM-restricted Unknown as Inactive</string>
+    <string name="editor_battery_percent">Target %</string>
+    <string name="editor_battery_hysteresis">Hysteresis %</string>
+
+    <string name="editor_section_sound">3. Sound, Stream &amp; Vibration</string>
+    <string name="playback_loop">Loop Until Stopped</string>
+    <string name="playback_repeat_n">Repeat N Times</string>
+    <string name="playback_once">Play Once</string>
+    <string name="playback_silent">Silent (Notification Only)</string>
+    <string name="sound_default_ringtone">Default Ringtone</string>
+    <string name="sound_default_alarm">Default Alarm</string>
+    <string name="sound_default_notification">Notification Sound</string>
+    <string name="sound_custom_file">Custom Audio File</string>
+    <string name="editor_pick_audio_file">Choose Local Audio File</string>
+    <string name="editor_repeat_count">Repeat Count</string>
+    <string name="editor_pause_sec">Pause (sec)</string>
+    <string name="editor_audio_stream">Audio Stream</string>
+    <string name="stream_alarm">Alarm Stream</string>
+    <string name="stream_ringtone">Ringtone Stream</string>
+    <string name="stream_media">Media Stream</string>
+    <string name="editor_bypass_silent">Use Alarm stream to bypass Silent / DND</string>
+    <string name="editor_volume_override">Temporarily override stream volume (auto-restored)</string>
+    <string name="editor_volume_override_value">Override level: %1$d%%</string>
+    <string name="editor_vibration">Vibration Pattern</string>
+    <string name="vib_none">None</string>
+    <string name="vib_short">Short</string>
+    <string name="vib_double">Double</string>
+    <string name="vib_long">Long</string>
+
+    <string name="editor_section_notification">4. Clearable Notification &amp; GSConnect</string>
+    <string name="editor_notif_enabled">Post Clearable Alert Notification</string>
+    <string name="editor_notif_title">Notification Title Template</string>
+    <string name="editor_notif_body">Notification Body Template</string>
+    <string name="editor_gsconnect_preview">GSConnect Call Alerts Preview</string>
+    <string name="editor_show_stop_action">Show Stop button on lock screen</string>
+    <string name="editor_fullscreen_lock_alert">Show full-screen alert card over lock screen</string>
+    <string name="editor_auto_dismiss_sec">Auto-dismiss notification after (sec, 0 = stay)</string>
+
+    <string name="editor_section_reliability">5. Reliability &amp; Linked Restore</string>
+    <string name="editor_debounce_sec">Debounce (sec)</string>
+    <string name="editor_airplane_delay_sec">Airplane Mode Delay (sec)</string>
+    <string name="editor_renotify_wifi">Re-notify once Wi-Fi reconnects (fixes Airplane Mode Wi-Fi bounce)</string>
+    <string name="editor_auto_stop_on_clear">Auto-stop alarm when condition clears</string>
+    <string name="editor_linked_cancel_rules">Stop, clear &amp; reset these rules when this rule triggers:</string>
+
+    <!-- Diagnostics Screen -->
+    <string name="diag_title">Live Diagnostics</string>
+    <string name="diag_mode_standard">Mode: Standard Android APIs</string>
+    <string name="diag_mode_shizuku">Mode: Enhanced IMS (Shizuku)</string>
+    <string name="diag_phone_permission_needed">Phone State permission is required to read SIM, cellular signal, VoLTE, and VoWiFi diagnostics. Grant it in the Setup tab.</string>
+    <string name="diag_no_active_sims">No active SIM / eSIM subscriptions detected.</string>
+    <string name="diag_connectivity_card">Wi-Fi &amp; Airplane Mode</string>
+    <string name="diag_battery_card">Battery &amp; Power</string>
+    <string name="diag_battery_temp">Temperature</string>
+    <string name="diag_signal">Signal</string>
+    <string name="diag_voice_data_rat">Voice / Data RAT</string>
+    <string name="diag_ims_note_title">VoLTE &amp; VoWiFi API Transparency</string>
+    <string name="diag_ims_note_body">Android restricts direct IMS registration callbacks to system/carrier apps. In Standard Mode, AlertFlow inspects public ServiceState WLAN/PS registration entries and voice RAT without guessing. If your device firmware hides IMS fields, enable optional Shizuku Enhanced IMS Mode in Settings for exact registration status without root.</string>
+
+    <!-- Setup Screen -->
+    <string name="setup_title">Background Reliability &amp; Setup</string>
+    <string name="setup_subtitle">Configure these items so Android power managers never terminate alert monitoring.</string>
+    <string name="setup_core_perms_title">1. Core Permissions (Phone State &amp; Notifications)</string>
+    <string name="setup_core_perms_desc">Required to monitor Multi-SIM / eSIM service state and post clearable lock-screen alerts.</string>
+    <string name="setup_grant_permissions">Grant Permissions</string>
+    <string name="setup_battery_opt_title">2. Disable Battery Optimization</string>
+    <string name="setup_battery_opt_desc">Exempt AlertFlow from Doze and aggressive background killing so outage alerts fire immediately.</string>
+    <string name="setup_disable_battery_opt">Request Battery Exemption</string>
+    <string name="setup_fullscreen_title">3. Lock-Screen Full-Screen Alerts (Optional)</string>
+    <string name="setup_fullscreen_desc">Required on Android 14+ only if you enable the per-rule full-screen Stop card over the lock screen. Swipe-to-Stop and the Stop button always work without this.</string>
+    <string name="setup_open_fullscreen_settings">Open Full-Screen Intent Settings</string>
+    <string name="setup_oem_survival_title">4. Device Power-Save &amp; Auto-Launch</string>
+    <string name="setup_oem_survival_desc">In App Info → Battery / App Launch, switch from Automatic to Manual management and enable Auto-launch, Secondary launch, and Run in background so the system keeps AlertFlow alive under power saving.</string>
+    <string name="setup_open_app_info">Open App Settings</string>
+    <string name="setup_gsconnect_title">5. GSConnect Call Alerts Integration</string>
+    <string name="setup_gsconnect_desc">Enable AlertFlow in KDE Connect → Notification Sync on Android. In GSConnect Call Alerts on Linux, add a rule targeting this package ID and match your custom title keywords. Swiping or tapping Stop on Android clears the laptop alert automatically.</string>
+    <string name="setup_copy_package_id">Copy Package ID</string>
+    <string name="setup_package_copied">Package ID copied to clipboard</string>
+    <string name="setup_location_optional_denied">Location permission is optional and only needed to match specific Wi-Fi SSIDs.</string>
+
+    <!-- Settings & History -->
+    <string name="settings_language">Language</string>
+    <string name="lang_system">System Default</string>
+    <string name="settings_shizuku_title">Enhanced IMS Mode (Optional Shizuku)</string>
+    <string name="settings_shizuku_desc">Uses local Shizuku (Wireless Debugging, zero root) to read exact VoLTE &amp; VoWiFi IMS registration if your firmware hides it in Standard Mode.</string>
+    <string name="settings_shizuku_grant">Grant Shizuku Permission</string>
+    <string name="settings_backup_title">Rules Backup (JSON Export / Import)</string>
+    <string name="settings_export_json">Export JSON</string>
+    <string name="settings_import_json">Import JSON</string>
+    <string name="settings_export_success">Rules exported to JSON</string>
+    <string name="settings_import_success">Imported %1$d rule(s)</string>
+    <string name="settings_about_desc" formatted="false">100% free, open-source (GPL-3.0), offline (no INTERNET permission), ad-free alert and automation app built for Multi-SIM connectivity, battery rules, and GSConnect integration.</string>
+    <string name="history_title">Event History (%1$d)</string>
+    <string name="history_empty">No alert events recorded yet.</string>
+</resources>

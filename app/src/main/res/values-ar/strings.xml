@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AlertFlow</string>
+
+    <!-- Navigation -->
+    <string name="nav_rules">القواعد</string>
+    <string name="nav_diagnostics">التشخيص</string>
+    <string name="nav_setup">الإعداد</string>
+    <string name="nav_settings">الإعدادات</string>
+
+    <!-- Notification Channels & Service -->
+    <string name="channel_monitor_name">المراقبة في الخلفية</string>
+    <string name="channel_monitor_desc">إشعار صامت مستمر لإبقاء مراقبة القواعد نشطة في الخلفية (يتجاهله KDE Connect).</string>
+    <string name="channel_alerts_name">التنبيهات النشطة</string>
+    <string name="channel_alerts_desc">إشعارات تنبيه عالية الأولوية وقابلة للإزالة تظهر على شاشة القفل وتُرسل إلى KDE Connect / GSConnect.</string>
+    <string name="monitor_notif_title">مراقبة AlertFlow نشطة</string>
+    <string name="monitor_notif_watching_rules">مراقبة %1$d قاعدة مفعّلة</string>
+    <string name="monitor_notif_active_alerts">يوجد %1$d تنبيه نشط — اسحب الإشعار أو اضغط إيقاف لإسكاته</string>
+    <string name="boot_resume_title">استئناف مراقبة AlertFlow</string>
+    <string name="boot_resume_body">اضغط لإعادة تشغيل المراقبة بعد إعادة تشغيل الهاتف.</string>
+
+    <!-- Common Actions -->
+    <string name="action_save">حفظ</string>
+    <string name="action_back">رجوع</string>
+    <string name="action_close">إغلاق</string>
+    <string name="action_delete">حذف</string>
+    <string name="action_edit">تعديل</string>
+    <string name="action_test">اختبار</string>
+    <string name="action_stop">إيقاف</string>
+    <string name="action_stop_all_alerts">إيقاف جميع التنبيهات النشطة</string>
+    <string name="action_refresh">تحديث</string>
+    <string name="action_clear">مسح</string>
+    <string name="lock_screen_stop_close">إيقاف التنبيه</string>
+
+    <!-- Rules Screen -->
+    <string name="monitor_toggle_title">المراقبة في الخلفية</string>
+    <string name="monitor_toggle_running">تعمل عبر خدمة خلفية صامتة</string>
+    <string name="monitor_toggle_paused">متوقفة — قم بالتفعيل لتشغيل القواعد تلقائياً</string>
+    <string name="active_alert_banner_title">تنبيه نشط (%1$d)</string>
+    <string name="rules_header_count">قواعد التنبيه (%1$d)</string>
+    <string name="rules_templates">القوالب</string>
+    <string name="rules_new">قاعدة جديدة</string>
+    <string name="rules_empty_title">لا توجد قواعد تنبيه بعد</string>
+    <string name="rules_empty_desc">أضف قالباً جاهزاً (مثل انقطاع إشارة SIM 1 مع الإيقاف التلقائي عند العودة أو تنبيهات البطارية) أو أنشئ قاعدة مخصصة بشروط AND/OR.</string>
+    <string name="rules_browse_templates">تصفح القوالب الجاهزة</string>
+
+    <!-- Roles & Logic -->
+    <string name="role_alert">قاعدة تنبيه</string>
+    <string name="role_restore">قاعدة استعادة / إيقاف تلقائي</string>
+    <string name="logic_and">الكل (AND)</string>
+    <string name="logic_or">أي شرط (OR)</string>
+    <string name="toggle_state_on">مفعّل</string>
+    <string name="toggle_state_off">معطّل</string>
+    <string name="cap_active">نشط</string>
+    <string name="cap_inactive">غير نشط</string>
+
+    <!-- Conditions -->
+    <string name="cond_cellular">إشارة الشبكة الخلوية</string>
+    <string name="cond_volte">مكالمات VoLTE</string>
+    <string name="cond_vowifi">مكالمات الواي فاي (VoWiFi)</string>
+    <string name="cond_wifi">الواي فاي (Wi-Fi)</string>
+    <string name="cond_airplane">وضع الطيران</string>
+    <string name="cond_battery_level">نسبة البطارية</string>
+    <string name="cond_charging_state">حالة الشحن</string>
+
+    <string name="wifi_enabled">مفعّل</string>
+    <string name="wifi_disabled">معطّل</string>
+    <string name="wifi_connected">متصل</string>
+    <string name="wifi_disconnected">غير متصل</string>
+
+    <string name="cell_in_service">في الخدمة</string>
+    <string name="cell_out_of_service">خارج الخدمة</string>
+    <string name="cell_emergency">مكالمات الطوارئ فقط</string>
+    <string name="cell_no_signal">لا توجد إشارة</string>
+    <string name="cell_power_off">الراديو متوقف</string>
+    <string name="cell_unavailable">غير متاح (أي انقطاع)</string>
+    <string name="cell_signal_min">الحد الأدنى لشرطات الإشارة</string>
+
+    <string name="bat_discharging">أثناء التفريغ</string>
+    <string name="bat_charging">أثناء الشحن</string>
+    <string name="bat_either">في الحالتين</string>
+
+    <string name="charging_plugged">توصيل الشاحن</string>
+    <string name="charging_unplugged">فصل الشاحن</string>
+    <string name="charging_full">البطارية ممتلئة</string>
+
+    <!-- Rule Editor -->
+    <string name="editor_title">تعديل القاعدة</string>
+    <string name="editor_section_basics">1. الإعدادات الأساسية</string>
+    <string name="editor_rule_name">اسم القاعدة</string>
+    <string name="editor_section_conditions">2. الشروط (AND / OR)</string>
+    <string name="editor_conditions_match">تطابق</string>
+    <string name="editor_subgroup">مجموعة فرعية</string>
+    <string name="editor_no_conditions_hint">أضف شرطاً واحداً على الأقل قبل الحفظ.</string>
+    <string name="editor_add_condition">إضافة شرط</string>
+    <string name="editor_add_subgroup">إضافة مجموعة فرعية AND/OR</string>
+    <string name="editor_wifi_ssid_optional">اسم شبكة Wi-Fi (اختياري)</string>
+    <string name="editor_grant_ssid_location">منح إذن الموقع الاختياري لقراءة SSID</string>
+    <string name="editor_treat_unknown_inactive">اعتبار الحالة غير المعروفة (المقيدة من النظام) كغير نشطة</string>
+    <string name="editor_battery_percent">النسبة %</string>
+    <string name="editor_battery_hysteresis">هامش الاستقرار %</string>
+
+    <string name="editor_section_sound">3. الصوت والاهتزاز</string>
+    <string name="playback_loop">تكرار مستمر حتى الإيقاف</string>
+    <string name="playback_repeat_n">تكرار عدد محدد من المرات</string>
+    <string name="playback_once">تشغيل مرة واحدة</string>
+    <string name="playback_silent">صامت (إشعار فقط)</string>
+    <string name="sound_default_ringtone">نغمة الرنين الافتراضية</string>
+    <string name="sound_default_alarm">نغمة المنبه الافتراضية</string>
+    <string name="sound_default_notification">نغمة الإشعارات الافتراضية</string>
+    <string name="sound_custom_file">ملف صوتي محلي</string>
+    <string name="editor_pick_audio_file">اختيار ملف صوتي من الجهاز</string>
+    <string name="editor_repeat_count">عدد التكرارات</string>
+    <string name="editor_pause_sec">الفاصل (ثانية)</string>
+    <string name="editor_audio_stream">قناة الصوت</string>
+    <string name="stream_alarm">قناة المنبه</string>
+    <string name="stream_ringtone">قناة الرنين</string>
+    <string name="stream_media">قناة الوسائط</string>
+    <string name="editor_bypass_silent">استخدام قناة المنبه لتجاوز الصامت وعدم الإزعاج</string>
+    <string name="editor_volume_override">رفع مستوى الصوت مؤقتاً مع الاستعادة التلقائية</string>
+    <string name="editor_volume_override_value">مستوى الصوت المؤقت: %1$d%%</string>
+    <string name="editor_vibration">نمط الاهتزاز</string>
+    <string name="vib_none">بدون</string>
+    <string name="vib_short">قصير</string>
+    <string name="vib_double">مزدوج</string>
+    <string name="vib_long">طويل</string>
+
+    <string name="editor_section_notification">4. الإشعار القابل للإزالة وتكامل GSConnect</string>
+    <string name="editor_notif_enabled">إظهار إشعار تنبيه قابل للإزالة</string>
+    <string name="editor_notif_title">قالب عنوان الإشعار</string>
+    <string name="editor_notif_body">قالب نص الإشعار</string>
+    <string name="editor_gsconnect_preview">معاينة GSConnect Call Alerts</string>
+    <string name="editor_show_stop_action">إظهار زر إيقاف على شاشة القفل</string>
+    <string name="editor_fullscreen_lock_alert">إظهار بطاقة تنبيه ملء الشاشة فوق شاشة القفل</string>
+    <string name="editor_auto_dismiss_sec">إخفاء الإشعار تلقائياً بعد (ثانية، 0 = يبقى)</string>
+
+    <string name="editor_section_reliability">5. الموثوقية وربط قواعد الاستعادة</string>
+    <string name="editor_debounce_sec">تأخير التأكيد (ثانية)</string>
+    <string name="editor_airplane_delay_sec">تأخير وضع الطيران (ثانية)</string>
+    <string name="editor_renotify_wifi">إعادة إرسال الإشعار عند عودة الواي فاي (يحل انقطاع الواي فاي اللحظي مع وضع الطيران)</string>
+    <string name="editor_auto_stop_on_clear">إيقاف الصوت تلقائياً عند زوال الشرط</string>
+    <string name="editor_linked_cancel_rules">إيقاف ومسح وإعادة ضبط هذه القواعد عند تفعيل هذه القاعدة:</string>
+
+    <!-- Diagnostics Screen -->
+    <string name="diag_title">التشخيص المباشر</string>
+    <string name="diag_mode_standard">الوضع: واجهات أندرويد القياسية</string>
+    <string name="diag_mode_shizuku">الوضع: تشخيص IMS المحسّن (Shizuku)</string>
+    <string name="diag_phone_permission_needed">يلزم إذن حالة الهاتف لقراءة بيانات الشرائح والإشارة وVoLTE وVoWiFi. يمكنك منحه من تبويب الإعداد.</string>
+    <string name="diag_no_active_sims">لم يتم اكتشاف أي شريحة SIM أو eSIM نشطة.</string>
+    <string name="diag_connectivity_card">الواي فاي ووضع الطيران</string>
+    <string name="diag_battery_card">البطارية والطاقة</string>
+    <string name="diag_battery_temp">الحرارة</string>
+    <string name="diag_signal">الإشارة</string>
+    <string name="diag_voice_data_rat">تقنية الصوت / البيانات</string>
+    <string name="diag_ims_note_title">شفافية اكتشاف VoLTE و VoWiFi</string>
+    <string name="diag_ims_note_body">يقيد أندرويد الوصول المباشر لحالة تسجيل IMS لتطبيقات النظام فقط. في الوضع القياسي يقرأ AlertFlow بيانات ServiceState العامة وتقنية الصوت بشفافية دون تخمين. وإذا أخفى نظام الهاتف بيانات IMS، يمكنك تفعيل وضع Shizuku الاختياري من الإعدادات لقراءة حالة IMS الدقيقة بدون روت.</string>
+
+    <!-- Setup Screen -->
+    <string name="setup_title">موثوقية الخلفية والإعداد</string>
+    <string name="setup_subtitle">اضبط هذه الخيارات لضمان عدم إغلاق مراقبة التنبيهات بواسطة موفر الطاقة.</string>
+    <string name="setup_core_perms_title">1. الأذونات الأساسية (حالة الهاتف والإشعارات)</string>
+    <string name="setup_core_perms_desc">مطلوبة لمراقبة الشرائح المتعددة وeSIM وإرسال تنبيهات شاشة القفل القابلة للإزالة.</string>
+    <string name="setup_grant_permissions">منح الأذونات</string>
+    <string name="setup_battery_opt_title">2. استثناء تحسين البطارية</string>
+    <string name="setup_battery_opt_desc">استثنِ AlertFlow من تحسين البطارية لضمان إطلاق التنبيهات فوراً دون تأخير.</string>
+    <string name="setup_disable_battery_opt">طلب استثناء البطارية</string>
+    <string name="setup_fullscreen_title">3. تنبيهات ملء الشاشة فوق القفل (اختياري)</string>
+    <string name="setup_fullscreen_desc">مطلوب على أندرويد 14+ فقط عند تفعيل بطاقة الإيقاف بملء الشاشة. السحب للإيقاف وزر الإيقاف يعملان دائماً بدون هذا الإذن.</string>
+    <string name="setup_open_fullscreen_settings">فتح إعدادات ملء الشاشة</string>
+    <string name="setup_oem_survival_title">4. إدارة الطاقة والتشغيل التلقائي</string>
+    <string name="setup_oem_survival_desc">من معلومات التطبيق ← البطارية / تشغيل التطبيق، بدّل الإدارة إلى يدوي وفعّل التشغيل التلقائي والتشغيل في الخلفية ليبقى AlertFlow نشطاً.</string>
+    <string name="setup_open_app_info">فتح إعدادات التطبيق</string>
+    <string name="setup_gsconnect_title">5. التكامل مع GSConnect Call Alerts</string>
+    <string name="setup_gsconnect_desc">فعّل AlertFlow داخل مزامنة الإشعارات في KDE Connect. وعلى لينكس داخل GSConnect Call Alerts أضف قاعدة لهذا المعرّف مع كلمات العنوان. إيقاف أو سحب التنبيه على الهاتف يغلقه تلقائياً على اللابتوب.</string>
+    <string name="setup_copy_package_id">نسخ معرّف التطبيق</string>
+    <string name="setup_package_copied">تم نسخ معرّف التطبيق</string>
+    <string name="setup_location_optional_denied">إذن الموقع اختياري ويُطلب فقط عند التصفية باسم شبكة Wi-Fi محددة.</string>
+
+    <!-- Settings & History -->
+    <string name="settings_language">اللغة</string>
+    <string name="lang_system">لغة النظام</string>
+    <string name="settings_shizuku_title">وضع IMS المحسّن (Shizuku اختياري)</string>
+    <string name="settings_shizuku_desc">يستخدم Shizuku محلياً (عبر تصحيح الأخطاء اللاسلكي بدون روت) لقراءة حالة تسجيل VoLTE وVoWiFi الدقيقة عند تقييدها في الوضع القياسي.</string>
+    <string name="settings_shizuku_grant">منح إذن Shizuku</string>
+    <string name="settings_backup_title">نسخ القواعد احتياطياً (تصدير / استيراد JSON)</string>
+    <string name="settings_export_json">تصدير JSON</string>
+    <string name="settings_import_json">استيراد JSON</string>
+    <string name="settings_export_success">تم تصدير القواعد بنجاح</string>
+    <string name="settings_import_success">تم استيراد %1$d قاعدة</string>
+    <string name="settings_about_desc" formatted="false">تطبيق مجاني 100% ومفتوح المصدر (GPL-3.0) يعمل بالكامل بدون إنترنت (بدون إذن INTERNET) وبدون إعلانات لمراقبة الشبكات والشرائح والبطارية والتكامل مع GSConnect.</string>
+    <string name="history_title">سجل الأحداث (%1$d)</string>
+    <string name="history_empty">لا توجد أحداث مسجلة بعد.</string>
+</resources>
