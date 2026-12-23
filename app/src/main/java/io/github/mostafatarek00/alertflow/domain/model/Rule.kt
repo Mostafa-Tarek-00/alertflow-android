@@ -34,6 +34,29 @@ enum class VibrationPattern {
 }
 
 @Serializable
+enum class InCallAudioBehavior {
+    MUTE_AUDIO,
+    VIBRATE_ONLY,
+    ALLOW_PLAYBACK,
+}
+
+@Serializable
+enum class QuietHoursBehavior {
+    SILENCE_AUDIO_ONLY,
+    SUPPRESS_ALL,
+}
+
+@Serializable
+data class QuietHoursConfig(
+    val enabled: Boolean = false,
+    val startMinutesOfDay: Int = 23 * 60,
+    val endMinutesOfDay: Int = 7 * 60,
+    /** ISO-8601 day-of-week integers: 1 = Monday .. 7 = Sunday; empty = every day. */
+    val daysOfWeek: Set<Int> = emptySet(),
+    val behavior: QuietHoursBehavior = QuietHoursBehavior.SILENCE_AUDIO_ONLY,
+)
+
+@Serializable
 data class SoundConfig(
     val sourceType: SoundSourceType = SoundSourceType.DEFAULT_RINGTONE,
     val customUri: String? = null,
@@ -45,6 +68,10 @@ data class SoundConfig(
     val bypassSilentAndDnd: Boolean = false,
     val overrideVolumePercent: Int? = null,
     val vibration: VibrationPattern = VibrationPattern.DOUBLE_PULSE,
+    val inCallBehavior: InCallAudioBehavior = InCallAudioBehavior.MUTE_AUDIO,
+    val maxRingDurationSec: Int = 300,
+    val crescendoSec: Int = 0,
+    val forceSpeakerOutput: Boolean = false,
 )
 
 @Serializable
@@ -83,5 +110,6 @@ data class Rule(
     val sound: SoundConfig = SoundConfig(),
     val notification: NotificationConfig = NotificationConfig(),
     val delivery: DeliveryOptions = DeliveryOptions(),
+    val quietHours: QuietHoursConfig = QuietHoursConfig(),
     val linkedCancelRuleIds: List<String> = emptyList(),
 )

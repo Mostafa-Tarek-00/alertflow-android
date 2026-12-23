@@ -34,13 +34,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.mostafatarek00.alertflow.R
 import io.github.mostafatarek00.alertflow.domain.model.AirplaneModeCondition
+import io.github.mostafatarek00.alertflow.domain.model.AppNotificationCondition
 import io.github.mostafatarek00.alertflow.domain.model.BatteryLevelCondition
+import io.github.mostafatarek00.alertflow.domain.model.BatteryTemperatureCondition
+import io.github.mostafatarek00.alertflow.domain.model.BluetoothCondition
 import io.github.mostafatarek00.alertflow.domain.model.CellularStateCondition
 import io.github.mostafatarek00.alertflow.domain.model.ChargingStateCondition
 import io.github.mostafatarek00.alertflow.domain.model.Condition
 import io.github.mostafatarek00.alertflow.domain.model.ConditionGroup
 import io.github.mostafatarek00.alertflow.domain.model.ConditionNode
 import io.github.mostafatarek00.alertflow.domain.model.LogicalOperator
+import io.github.mostafatarek00.alertflow.domain.model.TimeWindowCondition
 import io.github.mostafatarek00.alertflow.domain.model.VolteStateCondition
 import io.github.mostafatarek00.alertflow.domain.model.VowifiStateCondition
 import io.github.mostafatarek00.alertflow.domain.model.WifiStateCondition
@@ -52,6 +56,8 @@ fun ConditionGroupEditor(
     onChange: (ConditionGroup) -> Unit,
     onDeleteGroup: (() -> Unit)? = null,
     onRequestLocationForSsid: () -> Unit,
+    onRequestBluetoothPermission: () -> Unit,
+    onOpenNotificationAccess: () -> Unit,
 ) {
     var addMenuExpanded by remember { mutableStateOf(false) }
 
@@ -126,6 +132,8 @@ fun ConditionGroupEditor(
                                 onChange(group.copy(children = next))
                             },
                             onRequestLocationForSsid = onRequestLocationForSsid,
+                            onRequestBluetoothPermission = onRequestBluetoothPermission,
+                            onOpenNotificationAccess = onOpenNotificationAccess,
                         )
                         is Condition -> ConditionCardEditor(
                             condition = child,
@@ -138,6 +146,8 @@ fun ConditionGroupEditor(
                                 onChange(group.copy(children = next))
                             },
                             onRequestLocationForSsid = onRequestLocationForSsid,
+                            onRequestBluetoothPermission = onRequestBluetoothPermission,
+                            onOpenNotificationAccess = onOpenNotificationAccess,
                         )
                     }
                     Spacer(modifier = Modifier.height(8.dp))
@@ -183,8 +193,24 @@ fun ConditionGroupEditor(
                         onClick = { addNode(BatteryLevelCondition()) },
                     )
                     DropdownMenuItem(
+                        text = { Text(stringResource(R.string.cond_battery_temp)) },
+                        onClick = { addNode(BatteryTemperatureCondition()) },
+                    )
+                    DropdownMenuItem(
                         text = { Text(stringResource(R.string.cond_charging_state)) },
                         onClick = { addNode(ChargingStateCondition()) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.cond_app_notification)) },
+                        onClick = { addNode(AppNotificationCondition()) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.cond_bluetooth)) },
+                        onClick = { addNode(BluetoothCondition()) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.cond_time_window)) },
+                        onClick = { addNode(TimeWindowCondition()) },
                     )
                     if (depth < 2) {
                         DropdownMenuItem(
@@ -209,4 +235,3 @@ fun ConditionGroupEditor(
         }
     }
 }
-

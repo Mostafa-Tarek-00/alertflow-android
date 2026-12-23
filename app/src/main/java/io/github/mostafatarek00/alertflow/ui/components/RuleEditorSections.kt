@@ -31,8 +31,11 @@ import io.github.mostafatarek00.alertflow.R
 import io.github.mostafatarek00.alertflow.domain.engine.FormattedNotificationContent
 import io.github.mostafatarek00.alertflow.domain.model.AlertAudioStream
 import io.github.mostafatarek00.alertflow.domain.model.DeliveryOptions
+import io.github.mostafatarek00.alertflow.domain.model.InCallAudioBehavior
 import io.github.mostafatarek00.alertflow.domain.model.NotificationConfig
 import io.github.mostafatarek00.alertflow.domain.model.PlaybackMode
+import io.github.mostafatarek00.alertflow.domain.model.QuietHoursBehavior
+import io.github.mostafatarek00.alertflow.domain.model.QuietHoursConfig
 import io.github.mostafatarek00.alertflow.domain.model.Rule
 import io.github.mostafatarek00.alertflow.domain.model.SoundConfig
 import io.github.mostafatarek00.alertflow.domain.model.SoundSourceType
@@ -112,6 +115,27 @@ fun SoundEditorSection(
             }
         }
 
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (sound.playbackMode == PlaybackMode.LOOP_UNTIL_STOPPED) {
+                NumericInputField(
+                    value = sound.maxRingDurationSec,
+                    min = 0,
+                    max = 3600,
+                    label = stringResource(R.string.editor_max_ring_sec),
+                    onValueChange = { onChange(sound.copy(maxRingDurationSec = it)) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            NumericInputField(
+                value = sound.crescendoSec,
+                min = 0,
+                max = 30,
+                label = stringResource(R.string.editor_crescendo_sec),
+                onValueChange = { onChange(sound.copy(crescendoSec = it)) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+
         Text(
             text = stringResource(R.string.editor_audio_stream),
             style = MaterialTheme.typography.labelMedium,
@@ -126,10 +150,30 @@ fun SoundEditorSection(
             }
         }
 
+        Text(
+            text = stringResource(R.string.editor_incall_guard),
+            style = MaterialTheme.typography.labelMedium,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            InCallAudioBehavior.entries.forEach { behavior ->
+                FilterChip(
+                    selected = sound.inCallBehavior == behavior,
+                    onClick = { onChange(sound.copy(inCallBehavior = behavior)) },
+                    label = { Text(RuleDisplayHelper.inCallBehaviorLabel(behavior)) },
+                )
+            }
+        }
+
         ToggleRow(
             title = stringResource(R.string.editor_bypass_silent),
             checked = sound.bypassSilentAndDnd,
             onCheckedChange = { onChange(sound.copy(bypassSilentAndDnd = it)) },
+        )
+
+        ToggleRow(
+            title = stringResource(R.string.editor_force_speaker),
+            checked = sound.forceSpeakerOutput,
+            onCheckedChange = { onChange(sound.copy(forceSpeakerOutput = it)) },
         )
 
         val overrideEnabled = sound.overrideVolumePercent != null
@@ -201,7 +245,18 @@ fun NotificationEditorSection(
     )
 
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        listOf("{sim}", "{service}", "{signal}", "{volte}", "{vowifi}", "{airplane}", "{battery}").forEach { token ->
+        listOf(
+            "{sim}",
+            "{service}",
+            "{signal}",
+            "{volte}",
+            "{vowifi}",
+            "{airplane}",
+            "{battery}",
+            "{temp}",
+            "{bt}",
+            "{notif_title}",
+        ).forEach { token ->
             SuggestionChip(
                 onClick = {
                     val nextBody = if (notification.bodyTemplate.isBlank()) {
@@ -255,6 +310,37 @@ fun NotificationEditorSection(
         onValueChange = { onChange(notification.copy(autoDismissSec = it)) },
         modifier = Modifier.fillMaxWidth(),
     )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun QuietHoursEditorSection(
+    quietHours: QuietHoursConfig,
+    onChange: (QuietHoursConfig) -> Unit,
+) {
+    SectionTitle(stringResource(R.string.editor_section_quiet_hours))
+    ToggleRow(
+        title = stringResource(R.string.editor_quiet_enabled),
+        checked = quietHours.enabled,
+        onCheckedChange = { onChange(quietHours.copy(enabled = it)) },
+    )
+    if (!quietHours.enabled) return
+
+    TimeRangePickerRow(
+        startMinutes = quietHours.startMinutesOfDay,
+        endMinutes = quietHours.endMinutesOfDay,
+        onChange = { s, e -> onChange(quietHours.copy(startMinutesOfDay = s, endMinutesOfDay = e)) },
+    )
+
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        QuietHoursBehavior.entries.forEach { behavior ->
+            FilterChip(
+                selected = quietHours.behavior == behavior,
+                onClick = { onChange(quietHours.copy(behavior = behavior)) },
+                label = { Text(RuleDisplayHelper.quietHoursBehaviorLabel(behavior)) },
+            )
+        }
+    }
 }
 
 @Composable
@@ -325,4 +411,3 @@ fun ReliabilityAndLinksSection(
         }
     }
 }
-

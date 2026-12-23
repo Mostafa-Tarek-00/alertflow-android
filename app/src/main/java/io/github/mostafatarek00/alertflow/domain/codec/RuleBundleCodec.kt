@@ -1,11 +1,15 @@
 package io.github.mostafatarek00.alertflow.domain.codec
 
+import io.github.mostafatarek00.alertflow.domain.model.AppNotificationCondition
 import io.github.mostafatarek00.alertflow.domain.model.BatteryLevelCondition
+import io.github.mostafatarek00.alertflow.domain.model.BatteryTemperatureCondition
+import io.github.mostafatarek00.alertflow.domain.model.BluetoothCondition
 import io.github.mostafatarek00.alertflow.domain.model.CellularStateCondition
 import io.github.mostafatarek00.alertflow.domain.model.ConditionGroup
 import io.github.mostafatarek00.alertflow.domain.model.ConditionNode
 import io.github.mostafatarek00.alertflow.domain.model.Rule
 import io.github.mostafatarek00.alertflow.domain.model.SoundSourceType
+import io.github.mostafatarek00.alertflow.domain.model.TimeWindowCondition
 import io.github.mostafatarek00.alertflow.domain.model.WifiStateCondition
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -121,6 +125,13 @@ object RuleBundleCodec {
                 repeatCount = rule.sound.repeatCount.coerceIn(1, 20),
                 pauseBetweenPlaysSec = rule.sound.pauseBetweenPlaysSec.coerceIn(0, 30),
                 overrideVolumePercent = rule.sound.overrideVolumePercent?.coerceIn(5, 100),
+                maxRingDurationSec = rule.sound.maxRingDurationSec.coerceIn(0, 3600),
+                crescendoSec = rule.sound.crescendoSec.coerceIn(0, 30),
+            ),
+            quietHours = rule.quietHours.copy(
+                startMinutesOfDay = rule.quietHours.startMinutesOfDay.coerceIn(0, 1439),
+                endMinutesOfDay = rule.quietHours.endMinutesOfDay.coerceIn(0, 1439),
+                daysOfWeek = rule.quietHours.daysOfWeek.filter { it in 1..7 }.toSet(),
             ),
             notification = rule.notification.copy(
                 titleTemplate = rule.notification.titleTemplate.trim().take(MAX_TITLE_LEN),
@@ -167,11 +178,28 @@ object RuleBundleCodec {
             thresholdPercent = node.thresholdPercent.coerceIn(1, 100),
             hysteresisPercent = node.hysteresisPercent.coerceIn(0, 20),
         )
+        is BatteryTemperatureCondition -> node.copy(
+            thresholdCelsius = node.thresholdCelsius.coerceIn(0, 75),
+            hysteresisCelsius = node.hysteresisCelsius.coerceIn(0, 15),
+        )
         is CellularStateCondition -> node.copy(
             minSignalBars = node.minSignalBars.coerceIn(1, 4),
         )
         is WifiStateCondition -> node.copy(
             ssidFilter = node.ssidFilter.trim().take(MAX_SSID_LEN),
+        )
+        is AppNotificationCondition -> node.copy(
+            packageName = node.packageName.trim().take(128),
+            includeKeywords = node.includeKeywords.map { it.trim().take(80) }.filter { it.isNotEmpty() }.distinct().take(30),
+            excludeKeywords = node.excludeKeywords.map { it.trim().take(80) }.filter { it.isNotEmpty() }.distinct().take(30),
+        )
+        is BluetoothCondition -> node.copy(
+            deviceNameFilter = node.deviceNameFilter.trim().take(80),
+        )
+        is TimeWindowCondition -> node.copy(
+            startMinutesOfDay = node.startMinutesOfDay.coerceIn(0, 1439),
+            endMinutesOfDay = node.endMinutesOfDay.coerceIn(0, 1439),
+            daysOfWeek = node.daysOfWeek.filter { it in 1..7 }.toSet(),
         )
         else -> node
     }

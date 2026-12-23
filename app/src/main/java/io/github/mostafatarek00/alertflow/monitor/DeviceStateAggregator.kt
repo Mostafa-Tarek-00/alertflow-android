@@ -22,6 +22,7 @@ class DeviceStateAggregator(
     private val wifiMonitor = WifiMonitor(context)
     private val airplaneMonitor = AirplaneModeMonitor(context)
     private val batteryMonitor = BatteryMonitor(context)
+    private val bluetoothMonitor = BluetoothMonitor(context)
     private val telephonyMonitor = TelephonyMonitor(
         context = context,
         scope = scope,
@@ -45,30 +46,42 @@ class DeviceStateAggregator(
         wifiMonitor.start()
         airplaneMonitor.start()
         batteryMonitor.start()
+        bluetoothMonitor.start()
         telephonyMonitor.start()
+
+        val coreFlow = combine(
+            telephonyMonitor.sims,
+            wifiMonitor.state,
+            airplaneMonitor.airplaneModeOn,
+            batteryMonitor.state,
+            telephonyMonitor.imsMode,
+        ) { sims, wifi, airplane, battery, imsMode ->
+            CoreRadioState(sims, wifi, airplane, battery, imsMode)
+        }
 
         collectJob = scope.launch {
             combine(
-                telephonyMonitor.sims,
-                wifiMonitor.state,
-                airplaneMonitor.airplaneModeOn,
-                batteryMonitor.state,
-                telephonyMonitor.imsMode,
-            ) { sims, wifi, airplane, battery, imsMode ->
+                coreFlow,
+                bluetoothMonitor.state,
+                NotificationObserverStore.activeNotifications,
+                telephonyMonitor.isPhoneCallActive,
+            ) { core, bt, notifications, callActive ->
                 DeviceSnapshot(
                     timestampMs = System.currentTimeMillis(),
-                    sims = sims,
-                    wifi = wifi,
-                    airplaneModeOn = airplane,
-                    battery = battery,
-                    imsDetectionMode = imsMode,
+                    sims = core.sims,
+                    wifi = core.wifi,
+                    airplaneModeOn = core.airplane,
+                    battery = core.battery,
+                    bluetooth = bt,
+                    activeNotifications = notifications,
+                    isPhoneCallActive = callActive,
+                    imsDetectionMode = core.imsMode,
                 )
             }.collect { combined ->
                 _snapshot.value = combined
             }
         }
 
-        // Re-probe IMS whenever Wi-Fi connectivity or Airplane Mode flips so VoWiFi status updates immediately.
         imsReprobeTriggerJob = scope.launch {
             combine(
                 wifiMonitor.state.map { it.connected }.distinctUntilChanged(),
@@ -89,6 +102,7 @@ class DeviceStateAggregator(
         imsReprobeTriggerJob?.cancel()
         imsReprobeTriggerJob = null
         telephonyMonitor.stop()
+        bluetoothMonitor.stop()
         wifiMonitor.stop()
         airplaneMonitor.stop()
         batteryMonitor.stop()
@@ -96,9 +110,18 @@ class DeviceStateAggregator(
 
     fun refreshNow() {
         telephonyMonitor.refreshNow()
+        bluetoothMonitor.refreshNow()
     }
 
     fun setEnhancedImsEnabled(enabled: Boolean) {
         telephonyMonitor.setEnhancedImsEnabled(enabled)
     }
+
+    private data class CoreRadioState(
+        val sims: List<io.github.mostafatarek00.alertflow.domain.model.SimSnapshot>,
+        val wifi: io.github.mostafatarek00.alertflow.domain.model.WifiSnapshot,
+        val airplane: Boolean,
+        val battery: io.github.mostafatarek00.alertflow.domain.model.BatterySnapshot,
+        val imsMode: io.github.mostafatarek00.alertflow.domain.model.ImsDetectionMode,
+    )
 }

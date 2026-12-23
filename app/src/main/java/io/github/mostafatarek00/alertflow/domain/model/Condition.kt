@@ -140,6 +140,21 @@ data class BatteryLevelCondition(
 }
 
 @Serializable
+@SerialName("battery_temperature")
+data class BatteryTemperatureCondition(
+    val operator: ComparisonOperator = ComparisonOperator.GTE,
+    val thresholdCelsius: Int = 42,
+    val chargingFilter: BatteryChargingFilter = BatteryChargingFilter.ANY,
+    val hysteresisCelsius: Int = 2,
+) : Condition {
+    override val pluginId: String get() = PLUGIN_ID
+
+    companion object {
+        const val PLUGIN_ID = "battery.temperature"
+    }
+}
+
+@Serializable
 enum class ChargingEventTarget {
     PLUGGED,
     UNPLUGGED,
@@ -155,5 +170,62 @@ data class ChargingStateCondition(
 
     companion object {
         const val PLUGIN_ID = "battery.charging_state"
+    }
+}
+
+@Serializable
+enum class NotificationMatchField {
+    TITLE,
+    BODY,
+    BOTH,
+}
+
+@Serializable
+@SerialName("app_notification")
+data class AppNotificationCondition(
+    val packageName: String = "com.whatsapp",
+    val matchField: NotificationMatchField = NotificationMatchField.BOTH,
+    val includeKeywords: List<String> = emptyList(),
+    val excludeKeywords: List<String> = emptyList(),
+) : Condition {
+    override val pluginId: String get() = PLUGIN_ID
+
+    companion object {
+        const val PLUGIN_ID = "extension.app_notification"
+    }
+}
+
+@Serializable
+enum class BluetoothMatchMode {
+    CONNECTED,
+    DISCONNECTED,
+    ADAPTER_OFF,
+}
+
+@Serializable
+@SerialName("bluetooth_state")
+data class BluetoothCondition(
+    val match: BluetoothMatchMode = BluetoothMatchMode.DISCONNECTED,
+    val deviceNameFilter: String = "",
+) : Condition {
+    override val pluginId: String get() = PLUGIN_ID
+
+    companion object {
+        const val PLUGIN_ID = "extension.bluetooth"
+    }
+}
+
+@Serializable
+@SerialName("time_window")
+data class TimeWindowCondition(
+    val startMinutesOfDay: Int = 8 * 60,
+    val endMinutesOfDay: Int = 22 * 60,
+    /** ISO-8601 day-of-week integers: 1 = Monday .. 7 = Sunday; empty = every day. */
+    val daysOfWeek: Set<Int> = emptySet(),
+) : Condition {
+    override val pluginId: String get() = PLUGIN_ID
+
+    companion object {
+        const val PLUGIN_ID = "extension.time_window"
     }
 }

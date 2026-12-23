@@ -18,6 +18,10 @@
     <string name="monitor_notif_active_alerts">%1$d active alert(s) — swipe or tap Stop to silence</string>
     <string name="boot_resume_title">Resume AlertFlow Monitoring</string>
     <string name="boot_resume_body">Tap to restart background monitoring after reboot.</string>
+    <string name="notif_listener_label">AlertFlow VIP Notification Trigger</string>
+    <string name="qs_tile_stop_alert">Stop Alert</string>
+    <string name="qs_tile_monitoring_on">Monitoring ON</string>
+    <string name="qs_tile_monitoring_off">Monitoring OFF</string>
 
     <!-- Common Actions -->
     <string name="action_save">Save</string>
@@ -26,11 +30,15 @@
     <string name="action_close">Close</string>
     <string name="action_delete">Delete</string>
     <string name="action_edit">Edit</string>
+    <string name="action_duplicate">Duplicate</string>
     <string name="action_test">Test</string>
     <string name="action_stop">Stop</string>
     <string name="action_stop_all_alerts">Stop All Active Alerts</string>
     <string name="action_refresh">Refresh</string>
     <string name="action_clear">Clear</string>
+    <string name="action_next">Next</string>
+    <string name="action_finish">Done</string>
+    <string name="action_skip">Skip</string>
     <string name="lock_screen_stop_close">STOP ALERT</string>
 
     <!-- Rules Screen -->
@@ -47,6 +55,16 @@
     <string name="rules_browse_templates">Browse Built-in Templates</string>
     <string name="rules_delete_title">Delete Rule?</string>
     <string name="rules_delete_body">Delete \"%1$s\"? Any linked restore references will also be cleaned up.</string>
+    <string name="rules_copy_suffix">Copy</string>
+    <string name="rules_search_hint">Search rules…</string>
+    <string name="rules_no_matches">No rules match the current filter.</string>
+    <string name="filter_all">All</string>
+    <string name="filter_enabled">Enabled</string>
+    <string name="filter_disabled">Disabled</string>
+    <string name="phase_idle">Idle</string>
+    <string name="phase_debouncing">Pending…</string>
+    <string name="phase_active">Active</string>
+    <string name="phase_acknowledged">Silenced until clear</string>
 
     <!-- Roles & Logic -->
     <string name="role_alert">Alert Rule</string>
@@ -77,7 +95,19 @@
     <string name="cond_wifi">Wi-Fi</string>
     <string name="cond_airplane">Airplane Mode</string>
     <string name="cond_battery_level">Battery Level</string>
+    <string name="cond_battery_temp">Battery Temperature</string>
     <string name="cond_charging_state">Charging State</string>
+    <string name="cond_app_notification">VIP App Notification</string>
+    <string name="cond_bluetooth">Bluetooth</string>
+    <string name="cond_time_window">Time Window</string>
+
+    <string name="notif_match_title">Title / Sender</string>
+    <string name="notif_match_body">Body</string>
+    <string name="notif_match_both">Title &amp; Body</string>
+
+    <string name="bt_connected">Connected</string>
+    <string name="bt_disconnected">Disconnected</string>
+    <string name="bt_off">Bluetooth Off</string>
 
     <string name="wifi_enabled">Enabled</string>
     <string name="wifi_disabled">Disabled</string>
@@ -126,6 +156,17 @@
     <string name="editor_treat_unknown_inactive">Treat OEM-restricted Unknown as Inactive</string>
     <string name="editor_battery_percent">Target %</string>
     <string name="editor_battery_hysteresis">Hysteresis %</string>
+    <string name="editor_battery_temp_c">Threshold °C</string>
+    <string name="editor_battery_temp_hysteresis">Hysteresis °C</string>
+    <string name="editor_app_package">Android Package ID (e.g. com.whatsapp)</string>
+    <string name="editor_include_keywords">Include keywords / contacts (comma-separated)</string>
+    <string name="editor_exclude_keywords">Exclude keywords (optional, comma-separated)</string>
+    <string name="editor_open_notif_access">Open Notification Access Settings</string>
+    <string name="editor_bt_device_optional">Optional Bluetooth device name filter</string>
+    <string name="editor_grant_bt_permission">Grant Optional Bluetooth Permission</string>
+    <string name="time_start_hour">Start H</string>
+    <string name="time_end_hour">End H</string>
+    <string name="time_min">Min</string>
 
     <string name="editor_section_sound">3. Sound, Stream &amp; Vibration</string>
     <string name="playback_loop">Loop Until Stopped</string>
@@ -139,6 +180,13 @@
     <string name="editor_pick_audio_file">Choose Local Audio File</string>
     <string name="editor_repeat_count">Repeat Count</string>
     <string name="editor_pause_sec">Pause (sec)</string>
+    <string name="editor_max_ring_sec">Max Loop Timeout (sec, 0 = off)</string>
+    <string name="editor_crescendo_sec">Volume Ramp / Crescendo (sec)</string>
+    <string name="editor_incall_guard">During Active Phone Call</string>
+    <string name="incall_mute">Mute Audio</string>
+    <string name="incall_vibrate">Vibrate Only</string>
+    <string name="incall_allow">Allow Audio</string>
+    <string name="editor_force_speaker">Force loudspeaker even if headphones connected</string>
     <string name="editor_audio_stream">Audio Stream</string>
     <string name="stream_alarm">Alarm Stream</string>
     <string name="stream_ringtone">Ringtone Stream</string>
@@ -163,7 +211,11 @@
     <string name="editor_fullscreen_lock_alert">Show full-screen alert card over lock screen</string>
     <string name="editor_auto_dismiss_sec">Auto-dismiss notification after (sec, 0 = stay)</string>
 
-    <string name="editor_section_reliability">5. Reliability &amp; Linked Restore</string>
+    <string name="editor_section_reliability">6. Reliability &amp; Linked Restore</string>
+    <string name="editor_section_quiet_hours">5. Quiet Hours / Schedule</string>
+    <string name="editor_quiet_enabled">Enable Quiet Hours for this rule</string>
+    <string name="quiet_silence_audio">Silence audio only (keep notification)</string>
+    <string name="quiet_suppress_all">Suppress entire alert</string>
     <string name="editor_debounce_sec">Debounce (sec)</string>
     <string name="editor_airplane_delay_sec">Airplane Mode Delay (sec)</string>
     <string name="editor_renotify_wifi">Re-notify once Wi-Fi reconnects (fixes Airplane Mode Wi-Fi bounce)</string>
@@ -182,6 +234,12 @@
     <string name="diag_battery_temp">Temperature</string>
     <string name="diag_signal">Signal</string>
     <string name="diag_voice_data_rat">Voice / Data RAT</string>
+    <string name="diag_call_state">Phone Call</string>
+    <string name="diag_call_active">In Call / Ringing</string>
+    <string name="diag_call_idle">Idle</string>
+    <string name="diag_notif_listener">VIP Notification Listener</string>
+    <string name="diag_notif_listener_active">Active (%1$d tracked)</string>
+    <string name="diag_notif_listener_off">Not enabled (optional)</string>
     <string name="diag_ims_note_title">VoLTE &amp; VoWiFi API Transparency</string>
     <string name="diag_ims_note_body">Android restricts direct IMS registration callbacks to system/carrier apps. In Standard Mode, AlertFlow inspects public ServiceState WLAN/PS registration entries and voice RAT without guessing. If your device firmware hides IMS fields, enable optional Shizuku Enhanced IMS Mode in Settings for exact registration status without root.</string>
 
@@ -205,6 +263,47 @@
     <string name="setup_copy_package_id">Copy Package ID</string>
     <string name="setup_package_copied">Package ID copied to clipboard</string>
     <string name="setup_location_optional_denied">Location permission is optional and only needed to match specific Wi-Fi SSIDs.</string>
+    <string name="setup_bt_optional_denied">Bluetooth permission is optional and only needed for Bluetooth trigger rules.</string>
+    <string name="setup_notif_access_title">Optional: Notification Access (VIP App Alerts)</string>
+    <string name="setup_notif_access_desc">Enable only if you want AlertFlow to trigger on VIP WhatsApp, Telegram, or messaging notifications.</string>
+    <string name="setup_bt_perm_title">Optional: Bluetooth Nearby Devices Permission</string>
+    <string name="setup_bt_perm_desc">Enable only if you create Bluetooth connect / disconnect trigger rules.</string>
+
+    <!-- Onboarding Wizard -->
+    <string name="onboard_progress">Step %1$d of %2$d</string>
+    <string name="onboard_done">Configured</string>
+    <string name="onboard_step1_title">Welcome to AlertFlow</string>
+    <string name="onboard_step1_body" formatted="false">AlertFlow is 100% free, open-source, and completely offline. Grant Phone State and Notification permissions so it can monitor Multi-SIM signal and deliver clearable lock-screen alerts.</string>
+    <string name="onboard_step2_title">Keep Monitoring Reliable</string>
+    <string name="onboard_step2_body">Disable battery optimization so Android power managers never kill AlertFlow in the background. You can also add the AlertFlow Quick Settings Tile for one-tap control.</string>
+    <string name="onboard_step3_title">Add a Starter Template</string>
+    <string name="onboard_step3_body">Pick a ready-made rule template below to start immediately, or tap Done to build your own custom AND/OR rules.</string>
+    <string name="onboard_add_sim1_pair">Add SIM 1 Signal Lost + Auto-Restore</string>
+    <string name="onboard_add_battery_low" formatted="false">Add Battery Low (&lt;= 20%)</string>
+
+    <!-- Localized Built-in Templates -->
+    <string name="tpl_sim1_pair_title">SIM 1 Signal Lost + Auto-Restore Pair</string>
+    <string name="tpl_sim1_pair_desc">Rings continuously on SIM 1 outage or Airplane Mode, re-notifies once Wi-Fi reconnects, and auto-stops with 3 chimes when service returns.</string>
+    <string name="tpl_sim1_cell_vowifi_title">SIM 1 Cellular &amp; VoWiFi Both Unavailable</string>
+    <string name="tpl_sim1_cell_vowifi_desc">Alerts only when BOTH cellular signal AND Wi-Fi Calling (VoWiFi) are unavailable on SIM 1.</string>
+    <string name="tpl_sim1_volte_title">SIM 1 VoLTE Dropped While In Service</string>
+    <string name="tpl_sim1_volte_desc">Notifies when SIM 1 has cellular signal but VoLTE drops to legacy voice.</string>
+    <string name="tpl_sim1_all_active_title">SIM 1 Full Voice Ready (Cellular + VoLTE + VoWiFi)</string>
+    <string name="tpl_sim1_all_active_desc">Compound rule matching when Cellular, VoLTE, and VoWiFi are all active together.</string>
+    <string name="tpl_sim2_lost_title">SIM 2 / eSIM Signal Lost</string>
+    <string name="tpl_sim2_lost_desc">Alerts when SIM 2 (or eSIM) loses cellular signal.</string>
+    <string name="tpl_bat_low_title" formatted="false">Battery Low (&lt;= 20% Discharging)</string>
+    <string name="tpl_bat_low_desc" formatted="false">Plays a chime once when battery drops to 20% while discharging, with 2% hysteresis.</string>
+    <string name="tpl_bat_80_title" formatted="false">Battery Charged (&gt;= 80% Charging)</string>
+    <string name="tpl_bat_80_desc" formatted="false">Notifies once at 80% while charging to help protect battery health.</string>
+    <string name="tpl_bat_100_title" formatted="false">Battery Full (100% Charging)</string>
+    <string name="tpl_bat_100_desc" formatted="false">Alerts when battery reaches 100% while plugged in.</string>
+    <string name="tpl_bat_temp_title">Battery Overheating (&gt;= 42°C Charging)</string>
+    <string name="tpl_bat_temp_desc">Alerts if battery temperature reaches 42°C while charging, with 2°C hysteresis.</string>
+    <string name="tpl_vip_app_title">VIP App Message Alert (WhatsApp)</string>
+    <string name="tpl_vip_app_desc">Rings continuously on notifications from VIP contacts or keywords (uses optional Notification Access).</string>
+    <string name="tpl_bt_disc_title">Bluetooth Device Disconnected</string>
+    <string name="tpl_bt_disc_desc">Notifies when a Bluetooth headset, wearable, or car disconnects (uses optional Bluetooth permission).</string>
 
     <!-- Settings & History -->
     <string name="settings_language">Language</string>

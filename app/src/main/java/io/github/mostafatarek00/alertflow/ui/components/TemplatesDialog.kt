@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import io.github.mostafatarek00.alertflow.R
 import io.github.mostafatarek00.alertflow.domain.plugin.BuiltinTemplates
 import io.github.mostafatarek00.alertflow.domain.plugin.RuleTemplate
+import io.github.mostafatarek00.alertflow.helpers.TemplateDisplayHelper
 
 @Composable
 fun TemplatesDialog(
@@ -34,7 +35,7 @@ fun TemplatesDialog(
         title = { Text(stringResource(R.string.rules_templates)) },
         text = {
             LazyColumn(
-                modifier = Modifier.height(380.dp),
+                modifier = Modifier.height(400.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(templates, key = { it.templateId }) { tpl ->
@@ -44,13 +45,13 @@ fun TemplatesDialog(
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
                             Text(
-                                text = tpl.title,
+                                text = TemplateDisplayHelper.title(tpl),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = tpl.description,
+                                text = TemplateDisplayHelper.description(tpl),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -66,4 +67,3 @@ fun TemplatesDialog(
         },
     )
 }
-

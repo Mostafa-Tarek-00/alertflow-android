@@ -18,6 +18,10 @@
     <string name="monitor_notif_active_alerts">يوجد %1$d تنبيه نشط — اسحب الإشعار أو اضغط إيقاف لإسكاته</string>
     <string name="boot_resume_title">استئناف مراقبة AlertFlow</string>
     <string name="boot_resume_body">اضغط لإعادة تشغيل المراقبة بعد إعادة تشغيل الهاتف.</string>
+    <string name="notif_listener_label">مُشغّل تنبيهات التطبيقات المهمة لـ AlertFlow</string>
+    <string name="qs_tile_stop_alert">إيقاف التنبيه</string>
+    <string name="qs_tile_monitoring_on">المراقبة مفعّلة</string>
+    <string name="qs_tile_monitoring_off">المراقبة متوقفة</string>
 
     <!-- Common Actions -->
     <string name="action_save">حفظ</string>
@@ -26,11 +30,15 @@
     <string name="action_close">إغلاق</string>
     <string name="action_delete">حذف</string>
     <string name="action_edit">تعديل</string>
+    <string name="action_duplicate">نسخ</string>
     <string name="action_test">اختبار</string>
     <string name="action_stop">إيقاف</string>
     <string name="action_stop_all_alerts">إيقاف جميع التنبيهات النشطة</string>
     <string name="action_refresh">تحديث</string>
     <string name="action_clear">مسح</string>
+    <string name="action_next">التالي</string>
+    <string name="action_finish">إنهاء</string>
+    <string name="action_skip">تخطي</string>
     <string name="lock_screen_stop_close">إيقاف التنبيه</string>
 
     <!-- Rules Screen -->
@@ -47,6 +55,16 @@
     <string name="rules_browse_templates">تصفح القوالب الجاهزة</string>
     <string name="rules_delete_title">حذف القاعدة؟</string>
     <string name="rules_delete_body">هل تريد حذف \"%1$s\"؟ سيتم أيضاً إزالة أي ربط استعادة متعلق بها.</string>
+    <string name="rules_copy_suffix">نسخة</string>
+    <string name="rules_search_hint">بحث في القواعد…</string>
+    <string name="rules_no_matches">لا توجد قواعد مطابقة للبحث الحالي.</string>
+    <string name="filter_all">الكل</string>
+    <string name="filter_enabled">مفعّلة</string>
+    <string name="filter_disabled">معطّلة</string>
+    <string name="phase_idle">جاهزة</string>
+    <string name="phase_debouncing">قيد التأكيد…</string>
+    <string name="phase_active">نشط الآن</string>
+    <string name="phase_acknowledged">مكتوم حتى زوال الشرط</string>
 
     <!-- Roles & Logic -->
     <string name="role_alert">قاعدة تنبيه</string>
@@ -77,7 +95,19 @@
     <string name="cond_wifi">الواي فاي (Wi-Fi)</string>
     <string name="cond_airplane">وضع الطيران</string>
     <string name="cond_battery_level">نسبة البطارية</string>
+    <string name="cond_battery_temp">حرارة البطارية</string>
     <string name="cond_charging_state">حالة الشحن</string>
+    <string name="cond_app_notification">إشعار تطبيق مهم (VIP)</string>
+    <string name="cond_bluetooth">البلوتوث</string>
+    <string name="cond_time_window">فترة زمنية</string>
+
+    <string name="notif_match_title">العنوان / المُرسل</string>
+    <string name="notif_match_body">نص الرسالة</string>
+    <string name="notif_match_both">العنوان والنص</string>
+
+    <string name="bt_connected">متصل</string>
+    <string name="bt_disconnected">غير متصل</string>
+    <string name="bt_off">البلوتوث مغلق</string>
 
     <string name="wifi_enabled">مفعّل</string>
     <string name="wifi_disabled">معطّل</string>
@@ -126,6 +156,17 @@
     <string name="editor_treat_unknown_inactive">اعتبار الحالة غير المعروفة (المقيدة من النظام) كغير نشطة</string>
     <string name="editor_battery_percent">النسبة %</string>
     <string name="editor_battery_hysteresis">هامش الاستقرار %</string>
+    <string name="editor_battery_temp_c">الحرارة °C</string>
+    <string name="editor_battery_temp_hysteresis">هامش الحرارة °C</string>
+    <string name="editor_app_package">معرّف التطبيق (مثل com.whatsapp)</string>
+    <string name="editor_include_keywords">كلمات أو جهات اتصال مشمولة (مفصولة بفاصلة)</string>
+    <string name="editor_exclude_keywords">كلمات مستبعدة (اختياري)</string>
+    <string name="editor_open_notif_access">فتح إعدادات الوصول للإشعارات</string>
+    <string name="editor_bt_device_optional">اسم جهاز البلوتوث (اختياري)</string>
+    <string name="editor_grant_bt_permission">منح إذن البلوتوث الاختياري</string>
+    <string name="time_start_hour">من ساعة</string>
+    <string name="time_end_hour">إلى ساعة</string>
+    <string name="time_min">دقيقة</string>
 
     <string name="editor_section_sound">3. الصوت والاهتزاز</string>
     <string name="playback_loop">تكرار مستمر حتى الإيقاف</string>
@@ -139,6 +180,13 @@
     <string name="editor_pick_audio_file">اختيار ملف صوتي من الجهاز</string>
     <string name="editor_repeat_count">عدد التكرارات</string>
     <string name="editor_pause_sec">الفاصل (ثانية)</string>
+    <string name="editor_max_ring_sec">أقصى مدة رنين (ثانية، 0 = بلا حد)</string>
+    <string name="editor_crescendo_sec">رفع الصوت تدريجياً (ثانية)</string>
+    <string name="editor_incall_guard">أثناء وجود مكالمة هاتفية نشطة</string>
+    <string name="incall_mute">كتم الصوت</string>
+    <string name="incall_vibrate">اهتزاز فقط</string>
+    <string name="incall_allow">السماح بالصوت</string>
+    <string name="editor_force_speaker">توجيه الصوت للسبيكر حتى مع توصيل السماعات</string>
     <string name="editor_audio_stream">قناة الصوت</string>
     <string name="stream_alarm">قناة المنبه</string>
     <string name="stream_ringtone">قناة الرنين</string>
@@ -163,7 +211,11 @@
     <string name="editor_fullscreen_lock_alert">إظهار بطاقة تنبيه ملء الشاشة فوق شاشة القفل</string>
     <string name="editor_auto_dismiss_sec">إخفاء الإشعار تلقائياً بعد (ثانية، 0 = يبقى)</string>
 
-    <string name="editor_section_reliability">5. الموثوقية وربط قواعد الاستعادة</string>
+    <string name="editor_section_reliability">6. الموثوقية وربط قواعد الاستعادة</string>
+    <string name="editor_section_quiet_hours">5. ساعات الهدوء / الجدول الزمني</string>
+    <string name="editor_quiet_enabled">تفعيل ساعات الهدوء لهذه القاعدة</string>
+    <string name="quiet_silence_audio">كتم الصوت فقط (إبقاء الإشعار)</string>
+    <string name="quiet_suppress_all">كتم التنبيه بالكامل</string>
     <string name="editor_debounce_sec">تأخير التأكيد (ثانية)</string>
     <string name="editor_airplane_delay_sec">تأخير وضع الطيران (ثانية)</string>
     <string name="editor_renotify_wifi">إعادة إرسال الإشعار عند عودة الواي فاي (يحل انقطاع الواي فاي اللحظي مع وضع الطيران)</string>
@@ -182,6 +234,12 @@
     <string name="diag_battery_temp">الحرارة</string>
     <string name="diag_signal">الإشارة</string>
     <string name="diag_voice_data_rat">تقنية الصوت / البيانات</string>
+    <string name="diag_call_state">المكالمة الهاتفية</string>
+    <string name="diag_call_active">في مكالمة / رنين</string>
+    <string name="diag_call_idle">لا توجد مكالمة</string>
+    <string name="diag_notif_listener">مستمع إشعارات التطبيقات (VIP)</string>
+    <string name="diag_notif_listener_active">نشط (%1$d إشعار)</string>
+    <string name="diag_notif_listener_off">غير مفعّل (اختياري)</string>
     <string name="diag_ims_note_title">شفافية اكتشاف VoLTE و VoWiFi</string>
     <string name="diag_ims_note_body">يقيد أندرويد الوصول المباشر لحالة تسجيل IMS لتطبيقات النظام فقط. في الوضع القياسي يقرأ AlertFlow بيانات ServiceState العامة وتقنية الصوت بشفافية دون تخمين. وإذا أخفى نظام الهاتف بيانات IMS، يمكنك تفعيل وضع Shizuku الاختياري من الإعدادات لقراءة حالة IMS الدقيقة بدون روت.</string>
 
@@ -205,6 +263,47 @@
     <string name="setup_copy_package_id">نسخ معرّف التطبيق</string>
     <string name="setup_package_copied">تم نسخ معرّف التطبيق</string>
     <string name="setup_location_optional_denied">إذن الموقع اختياري ويُطلب فقط عند التصفية باسم شبكة Wi-Fi محددة.</string>
+    <string name="setup_bt_optional_denied">إذن البلوتوث اختياري ويُطلب فقط عند استخدام قواعد البلوتوث.</string>
+    <string name="setup_notif_access_title">اختياري: الوصول للإشعارات (تنبيهات التطبيقات المهمة)</string>
+    <string name="setup_notif_access_desc">فعّله فقط إذا أردت تشغيل تنبيهات لرسائل WhatsApp أو Telegram أو التطبيقات المهمة.</string>
+    <string name="setup_bt_perm_title">اختياري: إذن أجهزة البلوتوث القريبة</string>
+    <string name="setup_bt_perm_desc">فعّله فقط عند إنشاء قواعد اتصال أو انقطاع البلوتوث.</string>
+
+    <!-- Onboarding Wizard -->
+    <string name="onboard_progress">خطوة %1$d من %2$d</string>
+    <string name="onboard_done">تم الإعداد</string>
+    <string name="onboard_step1_title">مرحباً بك في AlertFlow</string>
+    <string name="onboard_step1_body" formatted="false">AlertFlow مجاني 100% ومفتوح المصدر ويعمل بالكامل بدون إنترنت. امنح أذونات حالة الهاتف والإشعارات لمراقبة الشرائح وإرسال تنبيهات شاشة القفل القابلة للإزالة.</string>
+    <string name="onboard_step2_title">ضمان العمل في الخلفية</string>
+    <string name="onboard_step2_body">استثنِ التطبيق من تحسين البطارية لضمان عدم إغلاقه في الخلفية. يمكنك أيضاً إضافة زر AlertFlow في شريط الإعدادات السريعة لإيقاف التنبيهات بلمسة واحدة.</string>
+    <string name="onboard_step3_title">أضف قالباً للبدء السريع</string>
+    <string name="onboard_step3_body">اختر أحد القوالب الجاهزة للبدء فوراً، أو اضغط إنهاء لبناء قواعدك المخصصة بحرية كاملة.</string>
+    <string name="onboard_add_sim1_pair">إضافة انقطاع إشارة SIM 1 + الاستعادة التلقائية</string>
+    <string name="onboard_add_battery_low" formatted="false">إضافة تنبيه انخفاض البطارية (&lt;= 20%)</string>
+
+    <!-- Localized Built-in Templates -->
+    <string name="tpl_sim1_pair_title">انقطاع إشارة SIM 1 + استعادة تلقائية</string>
+    <string name="tpl_sim1_pair_desc">يرن بشكل مستمر عند انقطاع إشارة SIM 1 أو تفعيل وضع الطيران، يعيد إرسال الإشعار عند عودة الواي فاي، ويتوقف تلقائياً مع 3 رنات عند عودة الشبكة.</string>
+    <string name="tpl_sim1_cell_vowifi_title">انقطاع الشبكة الخلوية و VoWiFi معاً (SIM 1)</string>
+    <string name="tpl_sim1_cell_vowifi_desc">ينبّه فقط عندما ينقطع الاتصال الخلوي ومكالمات الواي فاي معاً على الشريحة الأولى.</string>
+    <string name="tpl_sim1_volte_title">توقف VoLTE أثناء وجود الإشارة (SIM 1)</string>
+    <string name="tpl_sim1_volte_desc">ينبّه عند توفر الشبكة الخلوية مع توقف مكالمات VoLTE.</string>
+    <string name="tpl_sim1_all_active_title">جاهزية كاملة للصوت (خلوي + VoLTE + VoWiFi)</string>
+    <string name="tpl_sim1_all_active_desc">قاعدة مركبة تتطابق عند تفعيل الشبكة الخلوية وVoLTE وVoWiFi معاً.</string>
+    <string name="tpl_sim2_lost_title">انقطاع إشارة SIM 2 / eSIM</string>
+    <string name="tpl_sim2_lost_desc">ينبّه عند فقدان الإشارة الخلوية على الشريحة الثانية أو eSIM.</string>
+    <string name="tpl_bat_low_title" formatted="false">بطارية منخفضة (&lt;= 20% أثناء التفريغ)</string>
+    <string name="tpl_bat_low_desc" formatted="false">ينبّه مرة واحدة عند وصول البطارية إلى 20% أثناء التفريغ مع هامش استقرار 2%.</string>
+    <string name="tpl_bat_80_title" formatted="false">اكتمال الشحن الصحي (&gt;= 80% أثناء الشحن)</string>
+    <string name="tpl_bat_80_desc" formatted="false">ينبّه مرة واحدة عند وصول الشحن إلى 80% للحفاظ على عمر البطارية.</string>
+    <string name="tpl_bat_100_title" formatted="false">اكتمال شحن البطارية (100%)</string>
+    <string name="tpl_bat_100_desc" formatted="false">ينبّه عند وصول الشحن إلى 100% لفصل الشاحن.</string>
+    <string name="tpl_bat_temp_title">سخونة البطارية (&gt;= 42°C أثناء الشحن)</string>
+    <string name="tpl_bat_temp_desc">ينبّه فوراً إذا وصلت حرارة البطارية إلى 42 درجة مئوية أثناء الشحن مع هامش استقرار درجتين.</string>
+    <string name="tpl_vip_app_title">تنبيه رسائل VIP (واتساب / تطبيقات)</string>
+    <string name="tpl_vip_app_desc">يرن بشكل مستمر عند وصول إشعار من جهة اتصال مهمة أو كلمة محددة (يحتاج إذن الوصول للإشعارات الاختياري).</string>
+    <string name="tpl_bt_disc_title">انقطاع جهاز البلوتوث</string>
+    <string name="tpl_bt_disc_desc">ينبّه عند فصل السماعة أو الساعة الذكية أو بلوتوث السيارة (يحتاج إذن البلوتوث الاختياري).</string>
 
     <!-- Settings & History -->
     <string name="settings_language">اللغة</string>

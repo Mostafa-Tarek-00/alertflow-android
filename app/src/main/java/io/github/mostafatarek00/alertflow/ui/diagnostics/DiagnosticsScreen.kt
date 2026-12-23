@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -25,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -37,6 +39,8 @@ import io.github.mostafatarek00.alertflow.domain.model.ImsDetectionMode
 import io.github.mostafatarek00.alertflow.domain.model.SimSnapshot
 import io.github.mostafatarek00.alertflow.helpers.DiagnosticDisplayHelper
 import io.github.mostafatarek00.alertflow.ui.components.MetricRow
+import io.github.mostafatarek00.alertflow.ui.components.SignalBarsIndicator
+import io.github.mostafatarek00.alertflow.utils.PermissionUtils
 
 @Composable
 fun DiagnosticsScreen(
@@ -45,6 +49,9 @@ fun DiagnosticsScreen(
     onRefresh: () -> Unit,
     onOpenSetup: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val notifAccessEnabled = PermissionUtils.hasNotificationListenerAccess(context)
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -143,6 +150,30 @@ fun DiagnosticsScreen(
                         label = stringResource(R.string.cond_wifi),
                         value = DiagnosticDisplayHelper.wifiSummary(snapshot.wifi),
                     )
+                    MetricRow(
+                        label = stringResource(R.string.cond_bluetooth),
+                        value = when {
+                            !snapshot.bluetooth.adapterEnabled -> stringResource(R.string.bt_off)
+                            snapshot.bluetooth.connectedDeviceNames.isEmpty() -> stringResource(R.string.bt_disconnected)
+                            else -> snapshot.bluetooth.connectedDeviceNames.joinToString(", ")
+                        },
+                    )
+                    MetricRow(
+                        label = stringResource(R.string.diag_call_state),
+                        value = if (snapshot.isPhoneCallActive) {
+                            stringResource(R.string.diag_call_active)
+                        } else {
+                            stringResource(R.string.diag_call_idle)
+                        },
+                    )
+                    MetricRow(
+                        label = stringResource(R.string.diag_notif_listener),
+                        value = if (notifAccessEnabled) {
+                            stringResource(R.string.diag_notif_listener_active, snapshot.activeNotifications.size)
+                        } else {
+                            stringResource(R.string.diag_notif_listener_off)
+                        },
+                    )
                 }
             }
         }
@@ -167,10 +198,11 @@ fun DiagnosticsScreen(
                         label = stringResource(R.string.cond_charging_state),
                         value = "${DiagnosticDisplayHelper.chargingStatusLabel(bat.chargingStatus)} • ${DiagnosticDisplayHelper.powerSourceLabel(bat.powerSource)}",
                     )
-                    bat.temperatureTenthsC?.let { tenths ->
+                    bat.temperatureCelsius?.let { tempC ->
                         MetricRow(
                             label = stringResource(R.string.diag_battery_temp),
-                            value = "${tenths / 10.0} °C",
+                            value = "$tempC °C",
+                            valueColor = if (tempC >= 42.0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                         )
                     }
                 }
@@ -219,11 +251,15 @@ private fun SimDiagnosticCard(sim: SimSnapshot) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = if (sim.displayName.isNotBlank()) "${sim.slotLabel} — ${sim.displayName}" else sim.slotLabel,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SignalBarsIndicator(level = sim.signalLevel)
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = if (sim.displayName.isNotBlank()) "${sim.slotLabel} — ${sim.displayName}" else sim.slotLabel,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
                 AssistChip(
                     onClick = {},
                     label = { Text("subId ${sim.subscriptionId}") },

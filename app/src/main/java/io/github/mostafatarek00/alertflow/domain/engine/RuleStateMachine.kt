@@ -3,10 +3,13 @@ package io.github.mostafatarek00.alertflow.domain.engine
 import io.github.mostafatarek00.alertflow.domain.model.AlertEvent
 import io.github.mostafatarek00.alertflow.domain.model.AlertEventKind
 import io.github.mostafatarek00.alertflow.domain.model.DeviceSnapshot
+import io.github.mostafatarek00.alertflow.domain.model.InCallAudioBehavior
+import io.github.mostafatarek00.alertflow.domain.model.QuietHoursBehavior
 import io.github.mostafatarek00.alertflow.domain.model.Rule
 import io.github.mostafatarek00.alertflow.domain.model.RuleLifecyclePhase
 import io.github.mostafatarek00.alertflow.domain.model.RuleRole
 import io.github.mostafatarek00.alertflow.domain.model.RuleRuntimeState
+import java.util.TimeZone
 
 sealed interface EngineCommand {
     data class TriggerRule(
@@ -16,6 +19,8 @@ sealed interface EngineCommand {
         val notificationId: Int,
         val previousNotificationId: Int? = null,
         val isWifiRenotify: Boolean = false,
+        val suppressAudio: Boolean = false,
+        val vibrateOnly: Boolean = false,
     ) : EngineCommand
 
     data class CancelRuleAlert(
@@ -47,6 +52,7 @@ class RuleStateMachine(
         previousSnapshot: DeviceSnapshot?,
         snapshot: DeviceSnapshot,
         nowMs: Long,
+        timeZone: TimeZone = TimeZone.getDefault(),
     ): EngineStepResult {
         if (snapshot.airplaneModeOn && previousSnapshot?.airplaneModeOn != true) {
             airplaneModeTurnedOnAtMs = nowMs
@@ -90,6 +96,8 @@ class RuleStateMachine(
                 root = rule.conditionGroup,
                 snapshot = snapshot,
                 batteryArmed = state.batteryArmed,
+                nowMs = nowMs,
+                timeZone = timeZone,
             )
             state = state.copy(batteryArmed = eval.updatedBatteryArmed)
 
@@ -97,13 +105,24 @@ class RuleStateMachine(
                 state = state.copy(pendingWifiRenotify = true)
             }
 
-            if (eval.matched) {
+            val inQuietHours = rule.quietHours.enabled && ScheduleEvaluator.isInsideWindow(
+                epochMs = nowMs,
+                startMinutesOfDay = rule.quietHours.startMinutesOfDay,
+                endMinutesOfDay = rule.quietHours.endMinutesOfDay,
+                daysOfWeek = rule.quietHours.daysOfWeek,
+                timeZone = timeZone,
+            )
+
+            val suppressedByQuiet = inQuietHours && rule.quietHours.behavior == QuietHoursBehavior.SUPPRESS_ALL
+
+            if (eval.matched && !suppressedByQuiet) {
                 state = handleMatched(
                     rule = rule,
                     state = state,
                     eval = eval,
                     snapshot = snapshot,
                     nowMs = nowMs,
+                    quietAudioSilenced = inQuietHours && rule.quietHours.behavior == QuietHoursBehavior.SILENCE_AUDIO_ONLY,
                     states = states,
                     commands = commands,
                 )
@@ -208,6 +227,7 @@ class RuleStateMachine(
         eval: GroupEvaluationResult,
         snapshot: DeviceSnapshot,
         nowMs: Long,
+        quietAudioSilenced: Boolean,
         states: MutableMap<String, RuleRuntimeState>,
         commands: MutableList<EngineCommand>,
     ): RuleRuntimeState {
@@ -284,6 +304,10 @@ class RuleStateMachine(
 
         cancelLinkedRules(rule, states, commands, nowMs)
 
+        val callSilenced = snapshot.isPhoneCallActive && rule.sound.inCallBehavior == InCallAudioBehavior.MUTE_AUDIO
+        val callVibrateOnly = snapshot.isPhoneCallActive && rule.sound.inCallBehavior == InCallAudioBehavior.VIBRATE_ONLY
+        val suppressAudio = quietAudioSilenced || callSilenced || callVibrateOnly
+
         commands.add(
             EngineCommand.TriggerRule(
                 rule = rule,
@@ -292,6 +316,8 @@ class RuleStateMachine(
                 notificationId = nextId,
                 previousNotificationId = previousId,
                 isWifiRenotify = false,
+                suppressAudio = suppressAudio,
+                vibrateOnly = callVibrateOnly && !quietAudioSilenced,
             ),
         )
         commands.add(

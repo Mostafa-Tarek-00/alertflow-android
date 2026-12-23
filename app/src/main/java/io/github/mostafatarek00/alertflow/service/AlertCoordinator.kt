@@ -12,6 +12,7 @@ import io.github.mostafatarek00.alertflow.domain.engine.RuleStateMachine
 import io.github.mostafatarek00.alertflow.domain.engine.TemplateFormatter
 import io.github.mostafatarek00.alertflow.domain.model.DeviceSnapshot
 import io.github.mostafatarek00.alertflow.domain.model.Rule
+import io.github.mostafatarek00.alertflow.domain.model.RuleLifecyclePhase
 import io.github.mostafatarek00.alertflow.domain.model.RuleRuntimeState
 import io.github.mostafatarek00.alertflow.monitor.DeviceStateAggregator
 import io.github.mostafatarek00.alertflow.monitor.ShizukuStatus
@@ -70,6 +71,9 @@ class AlertCoordinator(
     private val _activeAlerts = MutableStateFlow<Map<String, ActiveAlertInfo>>(emptyMap())
     val activeAlerts: StateFlow<Map<String, ActiveAlertInfo>> = _activeAlerts.asStateFlow()
 
+    private val _rulePhases = MutableStateFlow<Map<String, RuleLifecyclePhase>>(emptyMap())
+    val rulePhases: StateFlow<Map<String, RuleLifecyclePhase>> = _rulePhases.asStateFlow()
+
     val deviceSnapshot: StateFlow<DeviceSnapshot> = stateAggregator.snapshot
     val shizukuStatus: StateFlow<ShizukuStatus> = stateAggregator.shizukuStatus
 
@@ -98,6 +102,7 @@ class AlertCoordinator(
     fun startRuleEvaluation() {
         if (_isMonitoringActive.value) return
         _isMonitoringActive.value = true
+        AlertFlowTileService.requestRefresh(context)
         stateAggregator.start()
 
         evaluationJob?.cancel()
@@ -121,7 +126,9 @@ class AlertCoordinator(
         wakeupJob = null
         stopAllActiveAlerts()
         runtimeStates = emptyMap()
+        _rulePhases.value = emptyMap()
         previousSnapshot = null
+        AlertFlowTileService.requestRefresh(context)
     }
 
     fun testRule(rule: Rule) {
@@ -197,18 +204,25 @@ class AlertCoordinator(
             nowMs = System.currentTimeMillis(),
         )
         runtimeStates = step.runtimeStates
+        publishRulePhases()
         executeCommands(step.commands)
 
         audioPlayer.stop(ruleId)
         targetNotifId?.let { notificationManager.cancelNotification(it) }
         _activeAlerts.value = _activeAlerts.value - ruleId
+        AlertFlowTileService.requestRefresh(context)
     }
 
     private fun clearActiveAlertIfMatches(ruleId: String, notificationId: Int) {
         val existing = _activeAlerts.value[ruleId] ?: return
         if (existing.notificationId == notificationId && audioPlayer.playingRuleId.value != ruleId) {
             _activeAlerts.value = _activeAlerts.value - ruleId
+            AlertFlowTileService.requestRefresh(context)
         }
+    }
+
+    private fun publishRulePhases() {
+        _rulePhases.value = runtimeStates.mapValues { it.value.phase }
     }
 
     private suspend fun runEvaluationStep(rules: List<Rule>, snapshot: DeviceSnapshot) {
@@ -223,6 +237,7 @@ class AlertCoordinator(
                 nowMs = nowMs,
             )
             runtimeStates = step.runtimeStates
+            publishRulePhases()
             previousSnapshot = snapshot
 
             executeCommands(step.commands)
@@ -256,12 +271,28 @@ class AlertCoordinator(
                         )
                     // Wi-Fi reconnect re-notify refreshes the notification without restarting an already-running alarm loop.
                     if (!cmd.isWifiRenotify) {
-                        audioPlayer.startPlayback(cmd.rule.id, cmd.rule.sound) {
-                            if (!cmd.rule.notification.enabled) {
-                                clearActiveAlertIfMatches(cmd.rule.id, cmd.notificationId)
+                        when {
+                            cmd.vibrateOnly -> {
+                                audioPlayer.triggerVibrateOnly(cmd.rule.sound.vibration)
+                                if (!cmd.rule.notification.enabled) {
+                                    clearActiveAlertIfMatches(cmd.rule.id, cmd.notificationId)
+                                }
+                            }
+                            cmd.suppressAudio -> {
+                                if (!cmd.rule.notification.enabled) {
+                                    clearActiveAlertIfMatches(cmd.rule.id, cmd.notificationId)
+                                }
+                            }
+                            else -> {
+                                audioPlayer.startPlayback(cmd.rule.id, cmd.rule.sound) {
+                                    if (!cmd.rule.notification.enabled) {
+                                        clearActiveAlertIfMatches(cmd.rule.id, cmd.notificationId)
+                                    }
+                                }
                             }
                         }
                     }
+                    AlertFlowTileService.requestRefresh(context)
                 }
 
                 is EngineCommand.CancelRuleAlert -> {
@@ -271,6 +302,7 @@ class AlertCoordinator(
                         notificationManager.cancelNotification(it)
                     }
                     _activeAlerts.value = _activeAlerts.value - cmd.ruleId
+                    AlertFlowTileService.requestRefresh(context)
                 }
 
                 is EngineCommand.RecordEvent -> {

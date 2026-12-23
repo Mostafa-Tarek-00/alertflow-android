@@ -46,7 +46,28 @@ data class BatterySnapshot(
 
     val isDischarging: Boolean
         get() = levelPercent >= 0 && !isChargingOrFull
+
+    val temperatureCelsius: Double?
+        get() = temperatureTenthsC?.let { it / 10.0 }
 }
+
+@Serializable
+data class BluetoothSnapshot(
+    val adapterEnabled: Boolean = false,
+    val connectedDeviceNames: Set<String> = emptySet(),
+) {
+    val hasAnyConnectedDevice: Boolean
+        get() = connectedDeviceNames.isNotEmpty()
+}
+
+@Serializable
+data class PostedNotificationSnapshot(
+    val key: String,
+    val packageName: String,
+    val title: String,
+    val body: String,
+    val postedAtMs: Long,
+)
 
 @Serializable
 enum class ImsDetectionMode {
@@ -61,5 +82,8 @@ data class DeviceSnapshot(
     val wifi: WifiSnapshot = WifiSnapshot(),
     val airplaneModeOn: Boolean = false,
     val battery: BatterySnapshot = BatterySnapshot(),
+    val bluetooth: BluetoothSnapshot = BluetoothSnapshot(),
+    val activeNotifications: List<PostedNotificationSnapshot> = emptyList(),
+    val isPhoneCallActive: Boolean = false,
     val imsDetectionMode: ImsDetectionMode = ImsDetectionMode.STANDARD_API,
 )

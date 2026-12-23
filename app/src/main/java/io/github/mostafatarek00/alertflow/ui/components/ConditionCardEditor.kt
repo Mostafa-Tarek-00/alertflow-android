@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -27,29 +28,36 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.mostafatarek00.alertflow.R
 import io.github.mostafatarek00.alertflow.domain.model.AirplaneModeCondition
+import io.github.mostafatarek00.alertflow.domain.model.AppNotificationCondition
 import io.github.mostafatarek00.alertflow.domain.model.BatteryChargingFilter
 import io.github.mostafatarek00.alertflow.domain.model.BatteryLevelCondition
+import io.github.mostafatarek00.alertflow.domain.model.BatteryTemperatureCondition
+import io.github.mostafatarek00.alertflow.domain.model.BluetoothCondition
+import io.github.mostafatarek00.alertflow.domain.model.BluetoothMatchMode
 import io.github.mostafatarek00.alertflow.domain.model.CellularMatchMode
 import io.github.mostafatarek00.alertflow.domain.model.CellularStateCondition
 import io.github.mostafatarek00.alertflow.domain.model.ChargingEventTarget
 import io.github.mostafatarek00.alertflow.domain.model.ChargingStateCondition
 import io.github.mostafatarek00.alertflow.domain.model.ComparisonOperator
 import io.github.mostafatarek00.alertflow.domain.model.Condition
+import io.github.mostafatarek00.alertflow.domain.model.NotificationMatchField
 import io.github.mostafatarek00.alertflow.domain.model.SimSelector
 import io.github.mostafatarek00.alertflow.domain.model.SimTargetType
+import io.github.mostafatarek00.alertflow.domain.model.TimeWindowCondition
 import io.github.mostafatarek00.alertflow.domain.model.VolteStateCondition
 import io.github.mostafatarek00.alertflow.domain.model.VowifiStateCondition
 import io.github.mostafatarek00.alertflow.domain.model.WifiMatchMode
 import io.github.mostafatarek00.alertflow.domain.model.WifiStateCondition
 import io.github.mostafatarek00.alertflow.helpers.RuleDisplayHelper
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ConditionCardEditor(
     condition: Condition,
     onChange: (Condition) -> Unit,
     onDelete: () -> Unit,
     onRequestLocationForSsid: () -> Unit,
+    onRequestBluetoothPermission: () -> Unit,
+    onOpenNotificationAccess: () -> Unit,
 ) {
     OutlinedCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp)) {
@@ -90,7 +98,19 @@ fun ConditionCardEditor(
                     onUnknownToggle = { onChange(condition.copy(treatUnknownAsInactive = it)) },
                 )
                 is BatteryLevelCondition -> BatteryConditionBody(condition, onChange)
+                is BatteryTemperatureCondition -> BatteryTempConditionBody(condition, onChange)
                 is ChargingStateCondition -> ChargingConditionBody(condition, onChange)
+                is AppNotificationCondition -> AppNotificationConditionBody(
+                    condition = condition,
+                    onChange = onChange,
+                    onOpenNotificationAccess = onOpenNotificationAccess,
+                )
+                is BluetoothCondition -> BluetoothConditionBody(
+                    condition = condition,
+                    onChange = onChange,
+                    onRequestBluetoothPermission = onRequestBluetoothPermission,
+                )
+                is TimeWindowCondition -> TimeWindowConditionBody(condition, onChange)
             }
         }
     }
@@ -98,10 +118,7 @@ fun ConditionCardEditor(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AirplaneConditionBody(
-    condition: AirplaneModeCondition,
-    onChange: (Condition) -> Unit,
-) {
+private fun AirplaneConditionBody(condition: AirplaneModeCondition, onChange: (Condition) -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(
             selected = condition.expectedOn,
@@ -152,14 +169,8 @@ private fun WifiConditionBody(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CellularConditionBody(
-    condition: CellularStateCondition,
-    onChange: (Condition) -> Unit,
-) {
-    SimSelectorRow(
-        selected = condition.sim,
-        onSelect = { onChange(condition.copy(sim = it)) },
-    )
+private fun CellularConditionBody(condition: CellularStateCondition, onChange: (Condition) -> Unit) {
+    SimSelectorRow(selected = condition.sim, onSelect = { onChange(condition.copy(sim = it)) })
     Spacer(modifier = Modifier.height(6.dp))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         CellularMatchMode.entries.forEach { mode ->
@@ -219,24 +230,8 @@ private fun ImsCapabilityBody(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun BatteryConditionBody(
-    condition: BatteryLevelCondition,
-    onChange: (Condition) -> Unit,
-) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        ComparisonOperator.entries.forEach { op ->
-            val symbol = when (op) {
-                ComparisonOperator.LTE -> "<="
-                ComparisonOperator.GTE -> ">="
-                ComparisonOperator.EQ -> "=="
-            }
-            FilterChip(
-                selected = condition.operator == op,
-                onClick = { onChange(condition.copy(operator = op)) },
-                label = { Text(symbol) },
-            )
-        }
-    }
+private fun BatteryConditionBody(condition: BatteryLevelCondition, onChange: (Condition) -> Unit) {
+    ComparisonOpRow(condition.operator) { onChange(condition.copy(operator = it)) }
     Spacer(modifier = Modifier.height(6.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         NumericInputField(
@@ -257,23 +252,39 @@ private fun BatteryConditionBody(
         )
     }
     Spacer(modifier = Modifier.height(6.dp))
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        BatteryChargingFilter.entries.forEach { filter ->
-            FilterChip(
-                selected = condition.chargingFilter == filter,
-                onClick = { onChange(condition.copy(chargingFilter = filter)) },
-                label = { Text(RuleDisplayHelper.batteryFilterLabel(filter)) },
-            )
-        }
-    }
+    ChargingFilterRow(condition.chargingFilter) { onChange(condition.copy(chargingFilter = it)) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ChargingConditionBody(
-    condition: ChargingStateCondition,
-    onChange: (Condition) -> Unit,
-) {
+private fun BatteryTempConditionBody(condition: BatteryTemperatureCondition, onChange: (Condition) -> Unit) {
+    ComparisonOpRow(condition.operator) { onChange(condition.copy(operator = it)) }
+    Spacer(modifier = Modifier.height(6.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        NumericInputField(
+            value = condition.thresholdCelsius,
+            min = 10,
+            max = 75,
+            label = stringResource(R.string.editor_battery_temp_c),
+            onValueChange = { onChange(condition.copy(thresholdCelsius = it)) },
+            modifier = Modifier.weight(1f),
+        )
+        NumericInputField(
+            value = condition.hysteresisCelsius,
+            min = 0,
+            max = 15,
+            label = stringResource(R.string.editor_battery_temp_hysteresis),
+            onValueChange = { onChange(condition.copy(hysteresisCelsius = it)) },
+            modifier = Modifier.weight(1f),
+        )
+    }
+    Spacer(modifier = Modifier.height(6.dp))
+    ChargingFilterRow(condition.chargingFilter) { onChange(condition.copy(chargingFilter = it)) }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ChargingConditionBody(condition: ChargingStateCondition, onChange: (Condition) -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ChargingEventTarget.entries.forEach { target ->
             FilterChip(
@@ -287,10 +298,193 @@ private fun ChargingConditionBody(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SimSelectorRow(
-    selected: SimSelector,
-    onSelect: (SimSelector) -> Unit,
+private fun AppNotificationConditionBody(
+    condition: AppNotificationCondition,
+    onChange: (Condition) -> Unit,
+    onOpenNotificationAccess: () -> Unit,
 ) {
+    val presets = listOf(
+        "WhatsApp" to "com.whatsapp",
+        "Telegram" to "org.telegram.messenger",
+        "Messages" to "com.google.android.apps.messaging",
+        "Gmail" to "com.google.android.gm",
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        presets.forEach { (label, pkg) ->
+            SuggestionChip(
+                onClick = { onChange(condition.copy(packageName = pkg)) },
+                label = { Text(label) },
+            )
+        }
+    }
+    Spacer(modifier = Modifier.height(6.dp))
+    OutlinedTextField(
+        value = condition.packageName,
+        onValueChange = { onChange(condition.copy(packageName = it)) },
+        label = { Text(stringResource(R.string.editor_app_package)) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Spacer(modifier = Modifier.height(6.dp))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        NotificationMatchField.entries.forEach { field ->
+            FilterChip(
+                selected = condition.matchField == field,
+                onClick = { onChange(condition.copy(matchField = field)) },
+                label = { Text(RuleDisplayHelper.notificationMatchFieldLabel(field)) },
+            )
+        }
+    }
+    Spacer(modifier = Modifier.height(6.dp))
+    OutlinedTextField(
+        value = condition.includeKeywords.joinToString(", "),
+        onValueChange = { raw ->
+            val list = raw.split(',', '،').map { it.trim() }.filter { it.isNotEmpty() }
+            onChange(condition.copy(includeKeywords = list))
+        },
+        label = { Text(stringResource(R.string.editor_include_keywords)) },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Spacer(modifier = Modifier.height(6.dp))
+    OutlinedTextField(
+        value = condition.excludeKeywords.joinToString(", "),
+        onValueChange = { raw ->
+            val list = raw.split(',', '،').map { it.trim() }.filter { it.isNotEmpty() }
+            onChange(condition.copy(excludeKeywords = list))
+        },
+        label = { Text(stringResource(R.string.editor_exclude_keywords)) },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Spacer(modifier = Modifier.height(6.dp))
+    OutlinedButton(onClick = onOpenNotificationAccess) {
+        Text(stringResource(R.string.editor_open_notif_access))
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BluetoothConditionBody(
+    condition: BluetoothCondition,
+    onChange: (Condition) -> Unit,
+    onRequestBluetoothPermission: () -> Unit,
+) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        BluetoothMatchMode.entries.forEach { mode ->
+            FilterChip(
+                selected = condition.match == mode,
+                onClick = { onChange(condition.copy(match = mode)) },
+                label = { Text(RuleDisplayHelper.bluetoothModeLabel(mode)) },
+            )
+        }
+    }
+    if (condition.match != BluetoothMatchMode.ADAPTER_OFF) {
+        Spacer(modifier = Modifier.height(6.dp))
+        OutlinedTextField(
+            value = condition.deviceNameFilter,
+            onValueChange = { onChange(condition.copy(deviceNameFilter = it)) },
+            label = { Text(stringResource(R.string.editor_bt_device_optional)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        OutlinedButton(onClick = onRequestBluetoothPermission) {
+            Text(stringResource(R.string.editor_grant_bt_permission))
+        }
+    }
+}
+
+@Composable
+private fun TimeWindowConditionBody(condition: TimeWindowCondition, onChange: (Condition) -> Unit) {
+    TimeRangePickerRow(
+        startMinutes = condition.startMinutesOfDay,
+        endMinutes = condition.endMinutesOfDay,
+        onChange = { s, e -> onChange(condition.copy(startMinutesOfDay = s, endMinutesOfDay = e)) },
+    )
+}
+
+@Composable
+fun TimeRangePickerRow(
+    startMinutes: Int,
+    endMinutes: Int,
+    onChange: (Int, Int) -> Unit,
+) {
+    val startH = startMinutes / 60
+    val startM = startMinutes % 60
+    val endH = endMinutes / 60
+    val endM = endMinutes % 60
+
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        NumericInputField(
+            value = startH,
+            min = 0,
+            max = 23,
+            label = stringResource(R.string.time_start_hour),
+            onValueChange = { h -> onChange(h * 60 + startM, endMinutes) },
+            modifier = Modifier.weight(1f),
+        )
+        NumericInputField(
+            value = startM,
+            min = 0,
+            max = 59,
+            label = stringResource(R.string.time_min),
+            onValueChange = { m -> onChange(startH * 60 + m, endMinutes) },
+            modifier = Modifier.weight(1f),
+        )
+        NumericInputField(
+            value = endH,
+            min = 0,
+            max = 23,
+            label = stringResource(R.string.time_end_hour),
+            onValueChange = { h -> onChange(startMinutes, h * 60 + endM) },
+            modifier = Modifier.weight(1f),
+        )
+        NumericInputField(
+            value = endM,
+            min = 0,
+            max = 59,
+            label = stringResource(R.string.time_min),
+            onValueChange = { m -> onChange(startMinutes, endH * 60 + m) },
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ComparisonOpRow(selected: ComparisonOperator, onSelect: (ComparisonOperator) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        ComparisonOperator.entries.forEach { op ->
+            val symbol = when (op) {
+                ComparisonOperator.LTE -> "<="
+                ComparisonOperator.GTE -> ">="
+                ComparisonOperator.EQ -> "=="
+            }
+            FilterChip(
+                selected = selected == op,
+                onClick = { onSelect(op) },
+                label = { Text(symbol) },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ChargingFilterRow(selected: BatteryChargingFilter, onSelect: (BatteryChargingFilter) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        BatteryChargingFilter.entries.forEach { filter ->
+            FilterChip(
+                selected = selected == filter,
+                onClick = { onSelect(filter) },
+                label = { Text(RuleDisplayHelper.batteryFilterLabel(filter)) },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SimSelectorRow(selected: SimSelector, onSelect: (SimSelector) -> Unit) {
     val options = listOf(
         SimTargetType.SIM_1,
         SimTargetType.SIM_2,
@@ -309,4 +503,3 @@ fun SimSelectorRow(
         }
     }
 }
-

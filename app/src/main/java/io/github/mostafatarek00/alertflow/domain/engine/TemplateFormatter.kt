@@ -1,8 +1,12 @@
 package io.github.mostafatarek00.alertflow.domain.engine
 
+import io.github.mostafatarek00.alertflow.domain.model.AppNotificationCondition
 import io.github.mostafatarek00.alertflow.domain.model.CapabilityState
 import io.github.mostafatarek00.alertflow.domain.model.CellularServiceState
+import io.github.mostafatarek00.alertflow.domain.model.ConditionGroup
+import io.github.mostafatarek00.alertflow.domain.model.ConditionNode
 import io.github.mostafatarek00.alertflow.domain.model.DeviceSnapshot
+import io.github.mostafatarek00.alertflow.domain.model.PostedNotificationSnapshot
 import io.github.mostafatarek00.alertflow.domain.model.Rule
 
 data class FormattedNotificationContent(
@@ -17,6 +21,14 @@ object TemplateFormatter {
         val simLabel = primarySim?.let { sim ->
             if (sim.displayName.isNotBlank()) "${sim.slotLabel} (${sim.displayName})" else sim.slotLabel
         } ?: "SIM"
+
+        val matchedNotif = findMatchedNotification(rule.conditionGroup, snapshot.activeNotifications)
+        val tempLabel = snapshot.battery.temperatureCelsius?.let { "${it}°C" } ?: "—"
+        val btLabel = when {
+            !snapshot.bluetooth.adapterEnabled -> "Off"
+            snapshot.bluetooth.connectedDeviceNames.isEmpty() -> "Disconnected"
+            else -> snapshot.bluetooth.connectedDeviceNames.joinToString(", ")
+        }
 
         val replacements = mapOf(
             "{rule}" to rule.name,
@@ -33,6 +45,11 @@ object TemplateFormatter {
             "{airplane}" to if (snapshot.airplaneModeOn) "ON" else "OFF",
             "{battery}" to if (snapshot.battery.levelPercent >= 0) "${snapshot.battery.levelPercent}%" else "—",
             "{charging}" to if (snapshot.battery.isChargingOrFull) "Charging" else "Discharging",
+            "{temp}" to tempLabel,
+            "{bt}" to btLabel,
+            "{notif_title}" to (matchedNotif?.title ?: ""),
+            "{notif_body}" to (matchedNotif?.body ?: ""),
+            "{notif_app}" to (matchedNotif?.packageName ?: ""),
         )
 
         val rawTitle = applyTokens(
@@ -57,6 +74,18 @@ object TemplateFormatter {
      */
     fun sanitizeGsConnectTitle(rawTitle: String): String =
         rawTitle.trim().replace(": ", " — ")
+
+    private fun findMatchedNotification(
+        node: ConditionNode,
+        active: List<PostedNotificationSnapshot>,
+    ): PostedNotificationSnapshot? = when (node) {
+        is AppNotificationCondition -> {
+            val pkg = node.packageName.trim().lowercase()
+            active.lastOrNull { pkg.isEmpty() || it.packageName.lowercase().contains(pkg) }
+        }
+        is ConditionGroup -> node.children.firstNotNullOfOrNull { findMatchedNotification(it, active) }
+        else -> null
+    }
 
     private fun applyTokens(template: String, replacements: Map<String, String>): String {
         var result = template

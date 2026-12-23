@@ -41,6 +41,7 @@ fun SetupScreen(
     hasPhonePermission: Boolean,
     hasNotificationPermission: Boolean,
     onRequestCorePermissions: () -> Unit,
+    onRequestBluetoothPermission: () -> Unit,
     onShowMessage: (String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -51,6 +52,12 @@ fun SetupScreen(
     }
     val canUseFullScreenIntent = remember(resumeTick) {
         PermissionUtils.canUseFullScreenIntent(context)
+    }
+    val hasNotifAccess = remember(resumeTick) {
+        PermissionUtils.hasNotificationListenerAccess(context)
+    }
+    val hasBluetoothPerm = remember(resumeTick) {
+        PermissionUtils.hasBluetoothConnect(context)
     }
 
     LazyColumn(
@@ -99,6 +106,28 @@ fun SetupScreen(
                     isDone = canUseFullScreenIntent,
                     actionLabel = stringResource(R.string.setup_open_fullscreen_settings),
                     onAction = { SystemSettingsHelper.openFullScreenIntentSettings(context) },
+                )
+            }
+        }
+
+        item {
+            ChecklistCard(
+                title = stringResource(R.string.setup_notif_access_title),
+                description = stringResource(R.string.setup_notif_access_desc),
+                isDone = hasNotifAccess,
+                actionLabel = stringResource(R.string.editor_open_notif_access),
+                onAction = { SystemSettingsHelper.openNotificationListenerSettings(context) },
+            )
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            item {
+                ChecklistCard(
+                    title = stringResource(R.string.setup_bt_perm_title),
+                    description = stringResource(R.string.setup_bt_perm_desc),
+                    isDone = hasBluetoothPerm,
+                    actionLabel = stringResource(R.string.editor_grant_bt_permission),
+                    onAction = onRequestBluetoothPermission,
                 )
             }
         }

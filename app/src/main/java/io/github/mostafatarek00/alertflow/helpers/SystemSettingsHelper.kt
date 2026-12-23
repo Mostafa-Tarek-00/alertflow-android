@@ -35,6 +35,13 @@ object SystemSettingsHelper {
         }
     }
 
+    fun openNotificationListenerSettings(context: Context) {
+        val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+        runCatching { context.startActivity(intent) }.onFailure {
+            openAppDetails(context)
+        }
+    }
+
     fun openAppDetails(context: Context) {
         val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
             data = "package:${context.packageName}".toUri()

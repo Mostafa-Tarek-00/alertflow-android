@@ -11,6 +11,7 @@ import io.github.mostafatarek00.alertflow.data.AppSettings
 import io.github.mostafatarek00.alertflow.domain.model.AlertEvent
 import io.github.mostafatarek00.alertflow.domain.model.DeviceSnapshot
 import io.github.mostafatarek00.alertflow.domain.model.Rule
+import io.github.mostafatarek00.alertflow.domain.model.RuleLifecyclePhase
 import io.github.mostafatarek00.alertflow.domain.plugin.RuleTemplate
 import io.github.mostafatarek00.alertflow.monitor.ShizukuStatus
 import io.github.mostafatarek00.alertflow.service.ActiveAlertInfo
@@ -28,6 +29,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val coordinator = app.coordinator
 
     val rules: StateFlow<List<Rule>> = app.ruleRepository.rules
+    val rulePhases: StateFlow<Map<String, RuleLifecyclePhase>> = coordinator.rulePhases
     val deviceSnapshot: StateFlow<DeviceSnapshot> = coordinator.deviceSnapshot
     val activeAlerts: StateFlow<Map<String, ActiveAlertInfo>> = coordinator.activeAlerts
     val isMonitoringActive: StateFlow<Boolean> = coordinator.isMonitoringActive
@@ -134,5 +136,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearHistory() {
         viewModelScope.launch { app.eventLogRepository.clear() }
+    }
+
+    fun completeOnboarding() {
+        viewModelScope.launch { app.settingsRepository.setOnboardingCompleted(true) }
     }
 }

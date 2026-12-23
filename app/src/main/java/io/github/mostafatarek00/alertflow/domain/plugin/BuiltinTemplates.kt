@@ -2,8 +2,12 @@ package io.github.mostafatarek00.alertflow.domain.plugin
 
 import io.github.mostafatarek00.alertflow.domain.model.AirplaneModeCondition
 import io.github.mostafatarek00.alertflow.domain.model.AlertAudioStream
+import io.github.mostafatarek00.alertflow.domain.model.AppNotificationCondition
 import io.github.mostafatarek00.alertflow.domain.model.BatteryChargingFilter
 import io.github.mostafatarek00.alertflow.domain.model.BatteryLevelCondition
+import io.github.mostafatarek00.alertflow.domain.model.BatteryTemperatureCondition
+import io.github.mostafatarek00.alertflow.domain.model.BluetoothCondition
+import io.github.mostafatarek00.alertflow.domain.model.BluetoothMatchMode
 import io.github.mostafatarek00.alertflow.domain.model.CellularMatchMode
 import io.github.mostafatarek00.alertflow.domain.model.CellularStateCondition
 import io.github.mostafatarek00.alertflow.domain.model.ComparisonOperator
@@ -11,6 +15,7 @@ import io.github.mostafatarek00.alertflow.domain.model.ConditionGroup
 import io.github.mostafatarek00.alertflow.domain.model.DeliveryOptions
 import io.github.mostafatarek00.alertflow.domain.model.LogicalOperator
 import io.github.mostafatarek00.alertflow.domain.model.NotificationConfig
+import io.github.mostafatarek00.alertflow.domain.model.NotificationMatchField
 import io.github.mostafatarek00.alertflow.domain.model.PlaybackMode
 import io.github.mostafatarek00.alertflow.domain.model.Rule
 import io.github.mostafatarek00.alertflow.domain.model.RuleRole
@@ -43,6 +48,9 @@ object BuiltinTemplates {
         batteryLowTemplate(),
         batteryCharged80Template(),
         batteryFull100Template(),
+        batteryOverheatingTemplate(),
+        vipAppNotificationTemplate(),
+        bluetoothDisconnectTemplate(),
     )
 
     fun sim1SignalPairTemplate(): RuleTemplate {
@@ -384,6 +392,137 @@ object BuiltinTemplates {
                     reNotifyOnWifiReconnect = false,
                     cooldownSec = 5,
                     resetDebounceSec = 1,
+                ),
+            ),
+        ),
+    )
+
+    fun batteryOverheatingTemplate(): RuleTemplate = RuleTemplate(
+        templateId = "battery-overheat-42",
+        title = "Battery Overheating (>= 42°C)",
+        description = "Alerts if battery temperature reaches 42°C while charging, with 2°C hysteresis.",
+        rules = listOf(
+            Rule(
+                id = "tpl-battery-temp-42",
+                name = "Battery Overheating (42°C)",
+                role = RuleRole.ALERT,
+                conditionGroup = ConditionGroup(
+                    operator = LogicalOperator.AND,
+                    children = listOf(
+                        BatteryTemperatureCondition(
+                            operator = ComparisonOperator.GTE,
+                            thresholdCelsius = 42,
+                            chargingFilter = BatteryChargingFilter.CHARGING,
+                            hysteresisCelsius = 2,
+                        ),
+                    ),
+                ),
+                sound = SoundConfig(
+                    sourceType = SoundSourceType.DEFAULT_ALARM,
+                    playbackMode = PlaybackMode.REPEAT_N_TIMES,
+                    repeatCount = 3,
+                    pauseBetweenPlaysSec = 2,
+                    audioStream = AlertAudioStream.ALARM,
+                    vibration = VibrationPattern.DOUBLE_PULSE,
+                ),
+                notification = NotificationConfig(
+                    titleTemplate = "Battery Hot — {temp}",
+                    bodyTemplate = "Battery reached {temp} ({battery}, {charging}). Unplug to cool down.",
+                    autoDismissSec = 0,
+                ),
+                delivery = DeliveryOptions(
+                    debounceSec = 2,
+                    airplaneModeDelaySec = 0,
+                    reNotifyOnWifiReconnect = false,
+                    cooldownSec = 30,
+                    resetDebounceSec = 2,
+                ),
+            ),
+        ),
+    )
+
+    fun vipAppNotificationTemplate(): RuleTemplate = RuleTemplate(
+        templateId = "vip-whatsapp-ring",
+        title = "VIP App Message Alert (WhatsApp)",
+        description = "Rings continuously on notifications from VIP contacts or keywords (requires optional Notification Access).",
+        rules = listOf(
+            Rule(
+                id = "tpl-vip-app-alert",
+                name = "VIP Message Alert",
+                role = RuleRole.ALERT,
+                conditionGroup = ConditionGroup(
+                    operator = LogicalOperator.AND,
+                    children = listOf(
+                        AppNotificationCondition(
+                            packageName = "com.whatsapp",
+                            matchField = NotificationMatchField.TITLE,
+                            includeKeywords = listOf("Family", "Urgent"),
+                        ),
+                    ),
+                ),
+                sound = SoundConfig(
+                    sourceType = SoundSourceType.DEFAULT_RINGTONE,
+                    playbackMode = PlaybackMode.LOOP_UNTIL_STOPPED,
+                    pauseBetweenPlaysSec = 2,
+                    audioStream = AlertAudioStream.ALARM,
+                    maxRingDurationSec = 180,
+                    crescendoSec = 5,
+                    vibration = VibrationPattern.DOUBLE_PULSE,
+                ),
+                notification = NotificationConfig(
+                    titleTemplate = "VIP Alert — {notif_title}",
+                    bodyTemplate = "{notif_body}",
+                    showStopAction = true,
+                    fullScreenLockAlert = false,
+                ),
+                delivery = DeliveryOptions(
+                    debounceSec = 0,
+                    airplaneModeDelaySec = 0,
+                    reNotifyOnWifiReconnect = false,
+                    cooldownSec = 10,
+                    resetDebounceSec = 2,
+                ),
+            ),
+        ),
+    )
+
+    fun bluetoothDisconnectTemplate(): RuleTemplate = RuleTemplate(
+        templateId = "bluetooth-disconnected",
+        title = "Bluetooth Device Disconnected",
+        description = "Notifies when a Bluetooth wearable, headset, or car disconnects (requires optional Bluetooth permission).",
+        rules = listOf(
+            Rule(
+                id = "tpl-bt-disconnect",
+                name = "Bluetooth Disconnected",
+                role = RuleRole.ALERT,
+                conditionGroup = ConditionGroup(
+                    operator = LogicalOperator.AND,
+                    children = listOf(
+                        BluetoothCondition(
+                            match = BluetoothMatchMode.DISCONNECTED,
+                            deviceNameFilter = "",
+                        ),
+                    ),
+                ),
+                sound = SoundConfig(
+                    sourceType = SoundSourceType.DEFAULT_NOTIFICATION,
+                    playbackMode = PlaybackMode.REPEAT_N_TIMES,
+                    repeatCount = 2,
+                    pauseBetweenPlaysSec = 1,
+                    audioStream = AlertAudioStream.ALARM,
+                    vibration = VibrationPattern.SHORT_PULSE,
+                ),
+                notification = NotificationConfig(
+                    titleTemplate = "Bluetooth Disconnected",
+                    bodyTemplate = "Bluetooth status: {bt}",
+                    autoDismissSec = 30,
+                ),
+                delivery = DeliveryOptions(
+                    debounceSec = 2,
+                    airplaneModeDelaySec = 0,
+                    reNotifyOnWifiReconnect = false,
+                    cooldownSec = 10,
+                    resetDebounceSec = 2,
                 ),
             ),
         ),

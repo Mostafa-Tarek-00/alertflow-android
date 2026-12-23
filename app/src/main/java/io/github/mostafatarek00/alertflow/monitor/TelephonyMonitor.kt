@@ -52,8 +52,12 @@ class TelephonyMonitor(
     private val _imsMode = MutableStateFlow(ImsDetectionMode.STANDARD_API)
     val imsMode: StateFlow<ImsDetectionMode> = _imsMode.asStateFlow()
 
+    private val _isPhoneCallActive = MutableStateFlow(false)
+    val isPhoneCallActive: StateFlow<Boolean> = _isPhoneCallActive.asStateFlow()
+
     private val rawStates = ConcurrentHashMap<Int, RawSimRadioState>()
     private val activeCallbacks = ConcurrentHashMap<Int, () -> Unit>()
+    private val callStatesBySub = ConcurrentHashMap<Int, Int>()
     private val reprobeRequests = MutableSharedFlow<Unit>(
         replay = 0,
         extraBufferCapacity = 1,
@@ -172,8 +176,10 @@ class TelephonyMonitor(
             if (oldSubId !in newSubIds) {
                 activeCallbacks.remove(oldSubId)?.invoke()
                 rawStates.remove(oldSubId)
+                callStatesBySub.remove(oldSubId)
             }
         }
+        updateCallActiveState()
 
         for (info in activeList) {
             val subId = info.subscriptionId
@@ -215,7 +221,8 @@ class TelephonyMonitor(
             TelephonyCallback(),
             TelephonyCallback.ServiceStateListener,
             TelephonyCallback.SignalStrengthsListener,
-            TelephonyCallback.DisplayInfoListener {
+            TelephonyCallback.DisplayInfoListener,
+            TelephonyCallback.CallStateListener {
 
             override fun onServiceStateChanged(serviceState: ServiceState) {
                 rawStates[subId]?.let { rawStates[subId] = it.copy(serviceState = serviceState) }
@@ -230,6 +237,11 @@ class TelephonyMonitor(
             override fun onDisplayInfoChanged(telephonyDisplayInfo: TelephonyDisplayInfo) {
                 rawStates[subId]?.let { rawStates[subId] = it.copy(displayInfo = telephonyDisplayInfo) }
                 requestReprobe()
+            }
+
+            override fun onCallStateChanged(state: Int) {
+                callStatesBySub[subId] = state
+                updateCallActiveState()
             }
         }
         runCatching {
@@ -251,9 +263,15 @@ class TelephonyMonitor(
                     rawStates[subId]?.let { rawStates[subId] = it.copy(signalStrength = signalStrength) }
                     requestReprobe()
                 }
+
+                override fun onCallStateChanged(state: Int, phoneNumber: String?) {
+                    callStatesBySub[subId] = state
+                    updateCallActiveState()
+                }
             }
             val events = android.telephony.PhoneStateListener.LISTEN_SERVICE_STATE or
-                android.telephony.PhoneStateListener.LISTEN_SIGNAL_STRENGTHS
+                android.telephony.PhoneStateListener.LISTEN_SIGNAL_STRENGTHS or
+                android.telephony.PhoneStateListener.LISTEN_CALL_STATE
             runCatching {
                 subTm.listen(listener, events)
                 activeCallbacks[subId] = {
@@ -265,9 +283,18 @@ class TelephonyMonitor(
         }
     }
 
+    private fun updateCallActiveState() {
+        val active = callStatesBySub.values.any { state ->
+            state == TelephonyManager.CALL_STATE_OFFHOOK || state == TelephonyManager.CALL_STATE_RINGING
+        }
+        _isPhoneCallActive.value = active
+    }
+
     private fun clearPerSubCallbacks() {
         activeCallbacks.values.forEach { unregister -> runCatching { unregister() } }
         activeCallbacks.clear()
+        callStatesBySub.clear()
+        _isPhoneCallActive.value = false
     }
 
     private fun updateImsModeAndPolling() {

@@ -50,6 +50,7 @@ import io.github.mostafatarek00.alertflow.helpers.RuleDisplayHelper
 import io.github.mostafatarek00.alertflow.ui.components.ConditionGroupEditor
 import io.github.mostafatarek00.alertflow.ui.components.ConfirmDialog
 import io.github.mostafatarek00.alertflow.ui.components.NotificationEditorSection
+import io.github.mostafatarek00.alertflow.ui.components.QuietHoursEditorSection
 import io.github.mostafatarek00.alertflow.ui.components.ReliabilityAndLinksSection
 import io.github.mostafatarek00.alertflow.ui.components.SectionTitle
 import io.github.mostafatarek00.alertflow.ui.components.SoundEditorSection
@@ -65,6 +66,8 @@ fun RuleEditorScreen(
     onTestRule: (Rule) -> Unit,
     onCancel: () -> Unit,
     onRequestLocationForSsid: () -> Unit,
+    onRequestBluetoothPermission: () -> Unit,
+    onOpenNotificationAccess: () -> Unit,
 ) {
     val context = LocalContext.current
     var rule by remember(initialRule.id) { mutableStateOf(initialRule) }
@@ -169,6 +172,8 @@ fun RuleEditorScreen(
                 depth = 0,
                 onChange = { rule = rule.copy(conditionGroup = it) },
                 onRequestLocationForSsid = onRequestLocationForSsid,
+                onRequestBluetoothPermission = onRequestBluetoothPermission,
+                onOpenNotificationAccess = onOpenNotificationAccess,
             )
 
             HorizontalDivider()
@@ -183,6 +188,12 @@ fun RuleEditorScreen(
                 notification = rule.notification,
                 preview = gsConnectPreview,
                 onChange = { rule = rule.copy(notification = it) },
+            )
+
+            HorizontalDivider()
+            QuietHoursEditorSection(
+                quietHours = rule.quietHours,
+                onChange = { rule = rule.copy(quietHours = it) },
             )
 
             HorizontalDivider()

@@ -3,11 +3,16 @@ package io.github.mostafatarek00.alertflow.helpers
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import io.github.mostafatarek00.alertflow.R
+import io.github.mostafatarek00.alertflow.domain.engine.ScheduleEvaluator
 import io.github.mostafatarek00.alertflow.domain.model.AirplaneModeCondition
 import io.github.mostafatarek00.alertflow.domain.model.AlertAudioStream
 import io.github.mostafatarek00.alertflow.domain.model.AlertEventKind
+import io.github.mostafatarek00.alertflow.domain.model.AppNotificationCondition
 import io.github.mostafatarek00.alertflow.domain.model.BatteryChargingFilter
 import io.github.mostafatarek00.alertflow.domain.model.BatteryLevelCondition
+import io.github.mostafatarek00.alertflow.domain.model.BatteryTemperatureCondition
+import io.github.mostafatarek00.alertflow.domain.model.BluetoothCondition
+import io.github.mostafatarek00.alertflow.domain.model.BluetoothMatchMode
 import io.github.mostafatarek00.alertflow.domain.model.CellularMatchMode
 import io.github.mostafatarek00.alertflow.domain.model.CellularStateCondition
 import io.github.mostafatarek00.alertflow.domain.model.ChargingEventTarget
@@ -16,12 +21,17 @@ import io.github.mostafatarek00.alertflow.domain.model.ComparisonOperator
 import io.github.mostafatarek00.alertflow.domain.model.Condition
 import io.github.mostafatarek00.alertflow.domain.model.ConditionGroup
 import io.github.mostafatarek00.alertflow.domain.model.ConditionNode
+import io.github.mostafatarek00.alertflow.domain.model.InCallAudioBehavior
 import io.github.mostafatarek00.alertflow.domain.model.LogicalOperator
+import io.github.mostafatarek00.alertflow.domain.model.NotificationMatchField
 import io.github.mostafatarek00.alertflow.domain.model.PlaybackMode
+import io.github.mostafatarek00.alertflow.domain.model.QuietHoursBehavior
+import io.github.mostafatarek00.alertflow.domain.model.RuleLifecyclePhase
 import io.github.mostafatarek00.alertflow.domain.model.RuleRole
 import io.github.mostafatarek00.alertflow.domain.model.SimSelector
 import io.github.mostafatarek00.alertflow.domain.model.SimTargetType
 import io.github.mostafatarek00.alertflow.domain.model.SoundSourceType
+import io.github.mostafatarek00.alertflow.domain.model.TimeWindowCondition
 import io.github.mostafatarek00.alertflow.domain.model.VibrationPattern
 import io.github.mostafatarek00.alertflow.domain.model.VolteStateCondition
 import io.github.mostafatarek00.alertflow.domain.model.VowifiStateCondition
@@ -30,7 +40,7 @@ import io.github.mostafatarek00.alertflow.domain.model.WifiStateCondition
 
 /**
  * Localized Compose display labels and human-readable summaries for rules, conditions,
- * audio configuration, and alert events (supports English and Arabic cleanly).
+ * audio/schedule configuration, lifecycle phases, and alert events.
  */
 object RuleDisplayHelper {
 
@@ -38,6 +48,14 @@ object RuleDisplayHelper {
     fun roleLabel(role: RuleRole): String = when (role) {
         RuleRole.ALERT -> stringResource(R.string.role_alert)
         RuleRole.RESTORE -> stringResource(R.string.role_restore)
+    }
+
+    @Composable
+    fun phaseLabel(phase: RuleLifecyclePhase): String = when (phase) {
+        RuleLifecyclePhase.IDLE -> stringResource(R.string.phase_idle)
+        RuleLifecyclePhase.DEBOUNCING -> stringResource(R.string.phase_debouncing)
+        RuleLifecyclePhase.ACTIVE -> stringResource(R.string.phase_active)
+        RuleLifecyclePhase.ACKNOWLEDGED -> stringResource(R.string.phase_acknowledged)
     }
 
     @Composable
@@ -58,7 +76,11 @@ object RuleDisplayHelper {
         is VolteStateCondition -> stringResource(R.string.cond_volte)
         is VowifiStateCondition -> stringResource(R.string.cond_vowifi)
         is BatteryLevelCondition -> stringResource(R.string.cond_battery_level)
+        is BatteryTemperatureCondition -> stringResource(R.string.cond_battery_temp)
         is ChargingStateCondition -> stringResource(R.string.cond_charging_state)
+        is AppNotificationCondition -> stringResource(R.string.cond_app_notification)
+        is BluetoothCondition -> stringResource(R.string.cond_bluetooth)
+        is TimeWindowCondition -> stringResource(R.string.cond_time_window)
     }
 
     @Composable
@@ -95,6 +117,20 @@ object RuleDisplayHelper {
     }
 
     @Composable
+    fun notificationMatchFieldLabel(field: NotificationMatchField): String = when (field) {
+        NotificationMatchField.TITLE -> stringResource(R.string.notif_match_title)
+        NotificationMatchField.BODY -> stringResource(R.string.notif_match_body)
+        NotificationMatchField.BOTH -> stringResource(R.string.notif_match_both)
+    }
+
+    @Composable
+    fun bluetoothModeLabel(mode: BluetoothMatchMode): String = when (mode) {
+        BluetoothMatchMode.CONNECTED -> stringResource(R.string.bt_connected)
+        BluetoothMatchMode.DISCONNECTED -> stringResource(R.string.bt_disconnected)
+        BluetoothMatchMode.ADAPTER_OFF -> stringResource(R.string.bt_off)
+    }
+
+    @Composable
     fun playbackModeLabel(mode: PlaybackMode): String = when (mode) {
         PlaybackMode.LOOP_UNTIL_STOPPED -> stringResource(R.string.playback_loop)
         PlaybackMode.REPEAT_N_TIMES -> stringResource(R.string.playback_repeat_n)
@@ -123,6 +159,19 @@ object RuleDisplayHelper {
         VibrationPattern.SHORT_PULSE -> stringResource(R.string.vib_short)
         VibrationPattern.DOUBLE_PULSE -> stringResource(R.string.vib_double)
         VibrationPattern.LONG_CONTINUOUS -> stringResource(R.string.vib_long)
+    }
+
+    @Composable
+    fun inCallBehaviorLabel(behavior: InCallAudioBehavior): String = when (behavior) {
+        InCallAudioBehavior.MUTE_AUDIO -> stringResource(R.string.incall_mute)
+        InCallAudioBehavior.VIBRATE_ONLY -> stringResource(R.string.incall_vibrate)
+        InCallAudioBehavior.ALLOW_PLAYBACK -> stringResource(R.string.incall_allow)
+    }
+
+    @Composable
+    fun quietHoursBehaviorLabel(behavior: QuietHoursBehavior): String = when (behavior) {
+        QuietHoursBehavior.SILENCE_AUDIO_ONLY -> stringResource(R.string.quiet_silence_audio)
+        QuietHoursBehavior.SUPPRESS_ALL -> stringResource(R.string.quiet_suppress_all)
     }
 
     @Composable
@@ -173,14 +222,33 @@ object RuleDisplayHelper {
             "${simLabel(node.sim)} • VoWiFi $cap"
         }
         is BatteryLevelCondition -> {
-            val op = when (node.operator) {
-                ComparisonOperator.LTE -> "<="
-                ComparisonOperator.GTE -> ">="
-                ComparisonOperator.EQ -> "=="
-            }
+            val op = opSymbol(node.operator)
             "${stringResource(R.string.cond_battery_level)} $op ${node.thresholdPercent}% (${batteryFilterLabel(node.chargingFilter)})"
         }
+        is BatteryTemperatureCondition -> {
+            val op = opSymbol(node.operator)
+            "${stringResource(R.string.cond_battery_temp)} $op ${node.thresholdCelsius}°C (${batteryFilterLabel(node.chargingFilter)})"
+        }
         is ChargingStateCondition -> chargingTargetLabel(node.expected)
+        is AppNotificationCondition -> {
+            val kw = if (node.includeKeywords.isNotEmpty()) " [${node.includeKeywords.joinToString(", ")}]" else ""
+            val pkg = node.packageName.ifBlank { "*" }
+            "${stringResource(R.string.cond_app_notification)}: $pkg$kw"
+        }
+        is BluetoothCondition -> {
+            val dev = if (node.deviceNameFilter.isNotBlank()) " (${node.deviceNameFilter})" else ""
+            "${stringResource(R.string.cond_bluetooth)}: ${bluetoothModeLabel(node.match)}$dev"
+        }
+        is TimeWindowCondition -> {
+            val s = ScheduleEvaluator.formatMinutesOfDay(node.startMinutesOfDay)
+            val e = ScheduleEvaluator.formatMinutesOfDay(node.endMinutesOfDay)
+            "${stringResource(R.string.cond_time_window)}: $s–$e"
+        }
+    }
+
+    private fun opSymbol(op: ComparisonOperator): String = when (op) {
+        ComparisonOperator.LTE -> "<="
+        ComparisonOperator.GTE -> ">="
+        ComparisonOperator.EQ -> "=="
     }
 }
-

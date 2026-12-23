@@ -1,9 +1,14 @@
 package io.github.mostafatarek00.alertflow.domain.plugin
 
 import io.github.mostafatarek00.alertflow.domain.engine.BatteryHysteresis
+import io.github.mostafatarek00.alertflow.domain.engine.ScheduleEvaluator
 import io.github.mostafatarek00.alertflow.domain.engine.SimMatcher
 import io.github.mostafatarek00.alertflow.domain.model.AirplaneModeCondition
+import io.github.mostafatarek00.alertflow.domain.model.AppNotificationCondition
 import io.github.mostafatarek00.alertflow.domain.model.BatteryLevelCondition
+import io.github.mostafatarek00.alertflow.domain.model.BatteryTemperatureCondition
+import io.github.mostafatarek00.alertflow.domain.model.BluetoothCondition
+import io.github.mostafatarek00.alertflow.domain.model.BluetoothMatchMode
 import io.github.mostafatarek00.alertflow.domain.model.CellularMatchMode
 import io.github.mostafatarek00.alertflow.domain.model.CellularServiceState
 import io.github.mostafatarek00.alertflow.domain.model.CellularStateCondition
@@ -12,10 +17,13 @@ import io.github.mostafatarek00.alertflow.domain.model.ChargingStateCondition
 import io.github.mostafatarek00.alertflow.domain.model.ChargingStatus
 import io.github.mostafatarek00.alertflow.domain.model.Condition
 import io.github.mostafatarek00.alertflow.domain.model.DeviceSnapshot
+import io.github.mostafatarek00.alertflow.domain.model.NotificationMatchField
+import io.github.mostafatarek00.alertflow.domain.model.TimeWindowCondition
 import io.github.mostafatarek00.alertflow.domain.model.VolteStateCondition
 import io.github.mostafatarek00.alertflow.domain.model.VowifiStateCondition
 import io.github.mostafatarek00.alertflow.domain.model.WifiMatchMode
 import io.github.mostafatarek00.alertflow.domain.model.WifiStateCondition
+import java.util.TimeZone
 import kotlin.reflect.KClass
 
 enum class TriggerCategory {
@@ -27,6 +35,8 @@ enum class TriggerCategory {
 data class ConditionEvalContext(
     val conditionKey: Int,
     val batteryArmed: Map<Int, Boolean>,
+    val nowMs: Long = System.currentTimeMillis(),
+    val timeZone: TimeZone = TimeZone.getDefault(),
 )
 
 data class ConditionPluginResult(
@@ -72,6 +82,8 @@ class TriggerPluginRegistry(
     }
 
     companion object {
+        const val SELF_PACKAGE_ID = "io.github.mostafatarek00.alertflow"
+
         fun defaultPlugins(): List<ConditionPlugin<out Condition>> = listOf(
             AirplaneModePlugin,
             WifiStatePlugin,
@@ -79,7 +91,11 @@ class TriggerPluginRegistry(
             VolteStatePlugin,
             VowifiStatePlugin,
             BatteryLevelPlugin,
+            BatteryTemperaturePlugin,
             ChargingStatePlugin,
+            AppNotificationPlugin,
+            BluetoothPlugin,
+            TimeWindowPlugin,
         )
     }
 }
@@ -111,16 +127,10 @@ private object WifiStatePlugin : ConditionPlugin<WifiStateCondition> {
         val matched = when (condition.match) {
             WifiMatchMode.ENABLED -> wifi.enabled
             WifiMatchMode.DISABLED -> !wifi.enabled
-            WifiMatchMode.CONNECTED -> {
+            WifiMatchMode.CONNECTED ->
                 wifi.connected && (ssidFilter.isEmpty() || wifi.ssid.equals(ssidFilter, ignoreCase = true))
-            }
-            WifiMatchMode.DISCONNECTED -> {
-                if (ssidFilter.isEmpty()) {
-                    !wifi.connected
-                } else {
-                    !wifi.connected || !wifi.ssid.equals(ssidFilter, ignoreCase = true)
-                }
-            }
+            WifiMatchMode.DISCONNECTED ->
+                if (ssidFilter.isEmpty()) !wifi.connected else !wifi.connected || !wifi.ssid.equals(ssidFilter, ignoreCase = true)
         }
         return ConditionPluginResult(matched = matched)
     }
@@ -215,6 +225,25 @@ private object BatteryLevelPlugin : ConditionPlugin<BatteryLevelCondition> {
     }
 }
 
+private object BatteryTemperaturePlugin : ConditionPlugin<BatteryTemperatureCondition> {
+    override val pluginId = BatteryTemperatureCondition.PLUGIN_ID
+    override val category = TriggerCategory.BATTERY
+    override val conditionClass = BatteryTemperatureCondition::class
+    override fun createDefault() = BatteryTemperatureCondition()
+    override fun evaluate(
+        condition: BatteryTemperatureCondition,
+        snapshot: DeviceSnapshot,
+        context: ConditionEvalContext,
+    ): ConditionPluginResult {
+        val currentlyArmed = context.batteryArmed[context.conditionKey] ?: true
+        val outcome = BatteryHysteresis.evaluateTemperature(condition, snapshot.battery, currentlyArmed)
+        return ConditionPluginResult(
+            matched = outcome.matched,
+            updatedBatteryArmed = context.conditionKey to outcome.nextArmed,
+        )
+    }
+}
+
 private object ChargingStatePlugin : ConditionPlugin<ChargingStateCondition> {
     override val pluginId = ChargingStateCondition.PLUGIN_ID
     override val category = TriggerCategory.BATTERY
@@ -233,6 +262,94 @@ private object ChargingStatePlugin : ConditionPlugin<ChargingStateCondition> {
                 battery.chargingStatus == ChargingStatus.FULL ||
                     (battery.isChargingOrFull && battery.levelPercent >= 100)
         }
+        return ConditionPluginResult(matched = matched)
+    }
+}
+
+private object AppNotificationPlugin : ConditionPlugin<AppNotificationCondition> {
+    override val pluginId = AppNotificationCondition.PLUGIN_ID
+    override val category = TriggerCategory.EXTENSIONS
+    override val conditionClass = AppNotificationCondition::class
+    override fun createDefault() = AppNotificationCondition()
+    override fun evaluate(
+        condition: AppNotificationCondition,
+        snapshot: DeviceSnapshot,
+        context: ConditionEvalContext,
+    ): ConditionPluginResult {
+        val pkgFilter = condition.packageName.trim().lowercase()
+        val includes = condition.includeKeywords.map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+        val excludes = condition.excludeKeywords.map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+
+        // Prevent accidental wildcard rules matching every notification on the phone.
+        if (pkgFilter.isEmpty() && includes.isEmpty()) {
+            return ConditionPluginResult(matched = false)
+        }
+
+        val matched = snapshot.activeNotifications.any { notif ->
+            val pkg = notif.packageName.lowercase()
+            // Never trigger on AlertFlow's own notifications (prevents infinite alert loops).
+            if (pkg == TriggerPluginRegistry.SELF_PACKAGE_ID) return@any false
+            if (pkgFilter.isNotEmpty() && pkg != pkgFilter && !pkg.contains(pkgFilter)) return@any false
+
+            val fullText = "${notif.title} ${notif.body}".lowercase()
+            if (excludes.any { fullText.contains(it) }) return@any false
+            if (includes.isEmpty()) return@any true
+
+            val haystack = when (condition.matchField) {
+                NotificationMatchField.TITLE -> notif.title.lowercase()
+                NotificationMatchField.BODY -> notif.body.lowercase()
+                NotificationMatchField.BOTH -> fullText
+            }
+            includes.any { haystack.contains(it) }
+        }
+        return ConditionPluginResult(matched = matched)
+    }
+}
+
+private object BluetoothPlugin : ConditionPlugin<BluetoothCondition> {
+    override val pluginId = BluetoothCondition.PLUGIN_ID
+    override val category = TriggerCategory.EXTENSIONS
+    override val conditionClass = BluetoothCondition::class
+    override fun createDefault() = BluetoothCondition()
+    override fun evaluate(
+        condition: BluetoothCondition,
+        snapshot: DeviceSnapshot,
+        context: ConditionEvalContext,
+    ): ConditionPluginResult {
+        val bt = snapshot.bluetooth
+        val filter = condition.deviceNameFilter.trim()
+        val hasTargetDevice = if (filter.isEmpty()) {
+            bt.hasAnyConnectedDevice
+        } else {
+            bt.connectedDeviceNames.any { it.contains(filter, ignoreCase = true) }
+        }
+        val matched = when (condition.match) {
+            BluetoothMatchMode.ADAPTER_OFF -> !bt.adapterEnabled
+            BluetoothMatchMode.CONNECTED -> bt.adapterEnabled && hasTargetDevice
+            BluetoothMatchMode.DISCONNECTED -> !bt.adapterEnabled || !hasTargetDevice
+        }
+        return ConditionPluginResult(matched = matched)
+    }
+}
+
+private object TimeWindowPlugin : ConditionPlugin<TimeWindowCondition> {
+    override val pluginId = TimeWindowCondition.PLUGIN_ID
+    override val category = TriggerCategory.EXTENSIONS
+    override val conditionClass = TimeWindowCondition::class
+    override fun createDefault() = TimeWindowCondition()
+    override fun evaluate(
+        condition: TimeWindowCondition,
+        snapshot: DeviceSnapshot,
+        context: ConditionEvalContext,
+    ): ConditionPluginResult {
+        val ts = if (snapshot.timestampMs > 0L) snapshot.timestampMs else context.nowMs
+        val matched = ScheduleEvaluator.isInsideWindow(
+            epochMs = ts,
+            startMinutesOfDay = condition.startMinutesOfDay,
+            endMinutesOfDay = condition.endMinutesOfDay,
+            daysOfWeek = condition.daysOfWeek,
+            timeZone = context.timeZone,
+        )
         return ConditionPluginResult(matched = matched)
     }
 }

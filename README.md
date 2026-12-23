@@ -29,13 +29,20 @@ It monitors **Multi-SIM / eSIM Cellular Signal, VoLTE, VoWiFi (Wi-Fi Calling), W
   - **Airplane Mode:** ON / OFF.
 - **Live Diagnostics Dashboard:** Displays real-time per-SIM service state, signal strength, Voice/Data RAT, VoLTE/VoWiFi status with explicit detection source & confidence, Wi-Fi, Airplane Mode, and Battery telemetry.
 
-### 2. Battery Level & Charging Rules
-- Trigger on **discharging**, **charging**, or **either** at any percentage (`<=`, `>=`, `==`, `1%–100%`), plus charger plugged / unplugged / full.
+### 2. Battery Level, Temperature & Charging Rules
+- Trigger on **discharging**, **charging**, or **either** at any percentage (`<=`, `>=`, `==`, `1%–100%`), **battery temperature (`°C`)** (e.g. overheating `>= 42°C`), plus charger plugged / unplugged / full.
 - Built-in **hysteresis & one-shot guard** prevents repeated spam while cleanly re-arming once the battery crosses back past the hysteresis margin or changes charging state.
 
-### 3. Flexible Audio, Lock-Screen Silencing & Linked Restore Rules
+### 3. Extensible Plugins: VIP App Notifications, Bluetooth & Quiet Hours / Schedules
+- **VIP App Notifications (opt-in Notification Access):** Ring continuously on priority WhatsApp, Telegram, SMS, or Gmail senders/keywords with include/exclude filtering and automatic self-package loop prevention.
+- **Bluetooth Trigger (opt-in `BLUETOOTH_CONNECT`):** Alert when headsets, wearables, or car kits connect/disconnect or Bluetooth turns off.
+- **Quiet Hours & Time Windows:** Per-rule Quiet Hours (same-day or overnight, e.g. `23:00–07:00`, silence audio only or suppress all) plus composable `TimeWindowCondition` blocks inside any AND/OR tree.
+- **Quick Settings Tile:** One-tap tile in the Android notification shade to silence active alerts (even from the lock screen) or toggle background monitoring.
+
+### 4. Flexible Audio, In-Call Guard, Lock-Screen Silencing & Linked Restore Rules
 - **Sound sources:** Default Ringtone (`TYPE_RINGTONE`), Default Alarm, Default Notification, or any local audio file (`ACTION_OPEN_DOCUMENT`).
-- **Playback modes:** Continuous Loop until Stopped (configurable pause), Repeat N Times, Play Once, or Silent.
+- **Playback modes & protection:** Continuous Loop until Stopped (with **Max Ring Timeout** safety cap), Repeat N Times, Play Once, or Silent, plus optional **Gradual Volume Ramp (Crescendo)** and **Force Loudspeaker Routing**.
+- **In-Call Guard:** Automatically mute audio or switch to gentle vibration when an active phone call (`CALL_STATE_OFFHOOK` / `RINGING`) is in progress.
 - **Audio stream & safe volume restore:** Alarm (can bypass Silent / DND if opted in), Ringtone, or Media stream, with optional temporary volume override that automatically restores the original level (including crash recovery).
 - **Lock-screen friendly Stop (no unlock required):**
   - **Swipe-to-Stop (`deleteIntent`):** Swiping away the alert notification immediately silences any looping sound.
@@ -43,7 +50,7 @@ It monitors **Multi-SIM / eSIM Cellular Signal, VoLTE, VoWiFi (Wi-Fi Calling), W
   - **Per-rule opt-in Lock-Screen Full-Screen Alert Card:** Large single-tap **STOP ALERT** button over the lock screen.
 - **Linked Restore / Auto-Stop Rules:** A restore rule (e.g. *SIM 1 — Signal Restored*) automatically cancels linked alert loops, clears their notifications, resets runtime state cleanly (eliminating stuck silence flags), and optionally plays a short restore chime.
 
-### 4. Built for `GSConnect Call Alerts` on Linux
+### 5. Built for `GSConnect Call Alerts` on Linux
 - **Dual-channel isolation:** The background monitoring Foreground Service runs on a silent ongoing channel (ignored by KDE Connect), while every triggered alert posts on a high-priority **clearable (`setOngoing(false)`), `VISIBILITY_PUBLIC`** channel so KDE Connect forwards it reliably.
 - **Cancel-before-post:** Always clears any prior ID before posting a fresh alert so neither Android nor KDE Connect blocks repeat notifications.
 - **Airplane Mode / Wi-Fi Bounce Fix:** Per-rule Airplane Mode delay + **"Re-notify once Wi-Fi reconnects"** cleanly re-posts the clearable alert as soon as Wi-Fi recovers after an Airplane Mode toggle.
@@ -72,9 +79,25 @@ Android restricts direct IMS registration callbacks (`ImsMmTelManager.registerIm
 # Run Android Lint:
 ./gradlew lintDebug
 
-# Build debug APK:
+# Build debug APK (signed with Android debug key for immediate local testing):
 ./gradlew assembleDebug
+
+# Build R8-minified release APK (add local keystore.properties to sign for distribution):
+./gradlew assembleRelease
 ```
+
+### Signing Local Release Builds (Optional)
+
+Create a local `keystore.properties` file in the project root (already excluded in `.gitignore`):
+
+```properties
+storeFile=release.jks
+storePassword=YOUR_STORE_PASSWORD
+keyAlias=alertflow
+keyPassword=YOUR_KEY_PASSWORD
+```
+
+Then run `./gradlew assembleRelease` to build a signed, R8-shrunk APK under `app/build/outputs/apk/release/`.
 
 ---
 

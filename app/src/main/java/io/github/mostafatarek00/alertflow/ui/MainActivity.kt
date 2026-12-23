@@ -1,6 +1,7 @@
 package io.github.mostafatarek00.alertflow.ui
 
 import android.Manifest
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -40,6 +41,8 @@ import io.github.mostafatarek00.alertflow.R
 import io.github.mostafatarek00.alertflow.domain.model.CellularStateCondition
 import io.github.mostafatarek00.alertflow.domain.model.ConditionGroup
 import io.github.mostafatarek00.alertflow.domain.model.Rule
+import io.github.mostafatarek00.alertflow.helpers.SystemSettingsHelper
+import io.github.mostafatarek00.alertflow.ui.components.OnboardingDialog
 import io.github.mostafatarek00.alertflow.ui.components.rememberResumeTick
 import io.github.mostafatarek00.alertflow.ui.diagnostics.DiagnosticsScreen
 import io.github.mostafatarek00.alertflow.ui.rules.RuleEditorScreen
@@ -82,6 +85,7 @@ private enum class MainTab {
 private fun AlertFlowRoot(viewModel: MainViewModel) {
     val context = LocalContext.current
     val rules by viewModel.rules.collectAsState()
+    val rulePhases by viewModel.rulePhases.collectAsState()
     val snapshot by viewModel.deviceSnapshot.collectAsState()
     val activeAlerts by viewModel.activeAlerts.collectAsState()
     val isMonitoring by viewModel.isMonitoringActive.collectAsState()
@@ -113,6 +117,16 @@ private fun AlertFlowRoot(viewModel: MainViewModel) {
         }
     }
 
+    val bluetoothPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        permissionRefreshTick += 1
+        viewModel.refreshDiagnostics()
+        if (!granted) {
+            viewModel.showMessage(context.getString(R.string.setup_bt_optional_denied))
+        }
+    }
+
     LaunchedEffect(snackbarMessage) {
         val msg = snackbarMessage ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(msg)
@@ -130,6 +144,12 @@ private fun AlertFlowRoot(viewModel: MainViewModel) {
         corePermissionLauncher.launch(PermissionUtils.requiredCorePermissions())
     }
 
+    fun requestBluetoothPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            bluetoothPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+        }
+    }
+
     val ruleBeingEdited = editingRule
     if (ruleBeingEdited != null) {
         RuleEditorScreen(
@@ -145,6 +165,8 @@ private fun AlertFlowRoot(viewModel: MainViewModel) {
             onRequestLocationForSsid = {
                 locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
             },
+            onRequestBluetoothPermission = ::requestBluetoothPermission,
+            onOpenNotificationAccess = { SystemSettingsHelper.openNotificationListenerSettings(context) },
         )
         return
     }
@@ -190,6 +212,7 @@ private fun AlertFlowRoot(viewModel: MainViewModel) {
             when (currentTab) {
                 MainTab.RULES -> RulesScreen(
                     rules = rules,
+                    rulePhases = rulePhases,
                     isMonitoringActive = isMonitoring,
                     activeAlerts = activeAlerts,
                     onToggleMonitoring = { enabled ->
@@ -206,6 +229,13 @@ private fun AlertFlowRoot(viewModel: MainViewModel) {
                         )
                     },
                     onEditRule = { editingRule = it },
+                    onDuplicateRule = { source ->
+                        val copySuffix = context.getString(R.string.rules_copy_suffix)
+                        editingRule = source.copy(
+                            id = "rule-${UUID.randomUUID().toString().take(8)}",
+                            name = "${source.name} ($copySuffix)",
+                        )
+                    },
                     onDeleteRule = { viewModel.deleteRule(it) },
                     onToggleRule = { id, enabled -> viewModel.toggleRuleEnabled(id, enabled) },
                     onTestRule = { viewModel.testRule(it) },
@@ -225,6 +255,7 @@ private fun AlertFlowRoot(viewModel: MainViewModel) {
                     hasPhonePermission = hasPhonePerm,
                     hasNotificationPermission = hasNotifPerm,
                     onRequestCorePermissions = ::requestCorePermissions,
+                    onRequestBluetoothPermission = ::requestBluetoothPermission,
                     onShowMessage = { viewModel.showMessage(it) },
                 )
 
@@ -242,5 +273,14 @@ private fun AlertFlowRoot(viewModel: MainViewModel) {
                 )
             }
         }
+    }
+
+    if (!settings.onboardingCompleted) {
+        OnboardingDialog(
+            hasCorePermissions = hasPhonePerm && hasNotifPerm,
+            onRequestCorePermissions = ::requestCorePermissions,
+            onAddStarterTemplate = { viewModel.addTemplate(it) },
+            onComplete = { viewModel.completeOnboarding() },
+        )
     }
 }
