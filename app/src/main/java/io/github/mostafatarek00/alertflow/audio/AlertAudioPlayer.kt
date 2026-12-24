@@ -6,16 +6,14 @@ import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
-import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
-import androidx.core.net.toUri
-import io.github.mostafatarek00.alertflow.domain.codec.RuleBundleCodec
+import android.os.PowerManager
+import android.os.SystemClock
 import io.github.mostafatarek00.alertflow.domain.model.AlertAudioStream
+import io.github.mostafatarek00.alertflow.domain.model.InCallAudioBehavior
 import io.github.mostafatarek00.alertflow.domain.model.PlaybackMode
 import io.github.mostafatarek00.alertflow.domain.model.SoundConfig
-import io.github.mostafatarek00.alertflow.domain.model.SoundSourceType
-import io.github.mostafatarek00.alertflow.domain.model.VibrationPattern
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,13 +22,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
 
@@ -40,14 +38,22 @@ import kotlin.coroutines.resume
  * - Optional gradual crescendo volume ramp (0..30s)
  * - Optional force-speaker routing with clean restore
  * - Safe volume override + crash-recoverable restore
+ * - Fallback to a phone tone when the chosen sound is missing
+ * - Silence during phone calls, with the alert ringing once the call is over
+ * - CPU wake lock for the whole alarm, including the pauses between repeats
  */
 class AlertAudioPlayer(
     private val context: Context,
     private val scope: CoroutineScope,
     private val volumeRestoreGuard: VolumeRestoreGuard,
     private val vibrationController: VibrationController,
+    private val callGate: CallGate,
 ) {
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val soundResolver = AlertSoundResolver(context)
+    private val wakeLock = (context.getSystemService(Context.POWER_SERVICE) as PowerManager)
+        .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AlertFlow:ringing")
+        .apply { setReferenceCounted(false) }
     private val lifecycleMutex = Mutex()
     private val playerLock = Any()
     private val tokenGenerator = AtomicLong(0L)
@@ -64,13 +70,16 @@ class AlertAudioPlayer(
     private val _playingRuleId = MutableStateFlow<String?>(null)
     val playingRuleId: StateFlow<String?> = _playingRuleId.asStateFlow()
 
-    fun triggerVibrateOnly(pattern: VibrationPattern) {
-        if (pattern != VibrationPattern.NONE) {
-            vibrationController.start(pattern, repeat = false)
-        }
-    }
-
-    fun startPlayback(ruleId: String, config: SoundConfig, onCompleted: () -> Unit = {}) {
+    /**
+     * @param onSoundProblem called once when the chosen sound cannot be played and another one is
+     * used instead.
+     */
+    fun startPlayback(
+        ruleId: String,
+        config: SoundConfig,
+        onSoundProblem: () -> Unit = {},
+        onCompleted: () -> Unit = {},
+    ) {
         scope.launch {
             lifecycleMutex.withLock {
                 stopLocked()
@@ -78,7 +87,8 @@ class AlertAudioPlayer(
                 activeToken.set(myToken)
 
                 if (config.playbackMode == PlaybackMode.SILENT) {
-                    if (config.vibration != VibrationPattern.NONE) {
+                    // There is no sound to catch up on, so a call only decides about the vibration.
+                    if (!callGate.isCallActive || config.inCallBehavior != InCallAudioBehavior.MUTE_AUDIO) {
                         vibrationController.start(config.vibration, repeat = false)
                     }
                     activeToken.compareAndSet(myToken, 0L)
@@ -87,71 +97,33 @@ class AlertAudioPlayer(
                 }
 
                 _playingRuleId.value = ruleId
-                val targetStream = effectiveStream(config)
-                val attributes = buildAudioAttributes(targetStream)
-
-                config.overrideVolumePercent?.let { pct ->
-                    volumeRestoreGuard.applyOverride(targetStream, pct)
-                }
-                if (config.forceSpeakerOutput) {
-                    enableSpeakerRouting()
-                }
-                requestFocus(attributes)
-                vibrationController.start(
-                    pattern = config.vibration,
-                    repeat = config.playbackMode == PlaybackMode.LOOP_UNTIL_STOPPED,
+                val problemReported = AtomicBoolean(false)
+                val session = RingSession(
+                    token = myToken,
+                    config = config,
+                    sounds = soundResolver.candidates(config).toMutableList(),
+                    onSoundProblem = { if (problemReported.compareAndSet(false, true)) onSoundProblem() },
                 )
-
-                val crescendoSec = config.crescendoSec.coerceIn(0, 30)
-                currentGain = if (crescendoSec > 0) CRESCENDO_START_GAIN else 1.0f
-                if (crescendoSec > 0) {
-                    crescendoJob = launchCrescendo(myToken, crescendoSec)
-                }
-
-                val uri = resolveSoundUri(config)
-                val maxDurationMs = config.maxRingDurationSec.coerceIn(0, 3600) * 1000L
-                val pauseMs = config.pauseBetweenPlaysSec.coerceIn(0, 30) * 1000L
 
                 playbackJob = scope.launch(Dispatchers.IO) {
                     try {
-                        val runPlayback: suspend () -> Unit = {
-                            when (config.playbackMode) {
-                                PlaybackMode.LOOP_UNTIL_STOPPED -> {
-                                    while (isActive && activeToken.get() == myToken) {
-                                        playOneCycle(uri, attributes, loopNatively = (pauseMs == 0L))
-                                        if (pauseMs > 0L) delay(pauseMs)
-                                    }
-                                }
-                                PlaybackMode.REPEAT_N_TIMES -> {
-                                    val total = config.repeatCount.coerceIn(1, 20)
-                                    for (i in 0 until total) {
-                                        if (!isActive || activeToken.get() != myToken) break
-                                        playOneCycle(uri, attributes, loopNatively = false)
-                                        if (i < total - 1 && pauseMs > 0L) delay(pauseMs)
-                                    }
-                                }
-                                PlaybackMode.PLAY_ONCE -> {
-                                    playOneCycle(uri, attributes, loopNatively = false)
-                                }
-                                PlaybackMode.SILENT -> Unit
-                            }
-                        }
-
-                        if (config.playbackMode == PlaybackMode.LOOP_UNTIL_STOPPED && maxDurationMs > 0L) {
-                            withTimeoutOrNull(maxDurationMs) { runPlayback() }
+                        if (config.inCallBehavior == InCallAudioBehavior.ALLOW_PLAYBACK) {
+                            ring(session)
                         } else {
-                            runPlayback()
+                            callGate.ringOutsideCalls(
+                                onHold = { holdForCall(session) },
+                                onCallEnded = { whileActive(session) { keepCpuAwake() } },
+                                ring = { ring(session) },
+                            )
                         }
                     } catch (_: CancellationException) {
-                        // Expected on user stop / linked restore cancel / max timeout
+                        // Expected on user stop / linked restore cancel
                     } finally {
                         withContext(Dispatchers.Main.immediate) {
                             lifecycleMutex.withLock {
                                 if (activeToken.get() == myToken) {
                                     activeToken.set(0L)
                                     playbackJob = null
-                                    crescendoJob?.cancel()
-                                    crescendoJob = null
                                     cleanupResources()
                                     _playingRuleId.value = null
                                     onCompleted()
@@ -160,6 +132,85 @@ class AlertAudioPlayer(
                         }
                     }
                 }
+            }
+        }
+    }
+
+    /** One alert's ringing. What is left of it survives being interrupted by a phone call. */
+    private class RingSession(
+        val token: Long,
+        val config: SoundConfig,
+        val sounds: MutableList<Uri>,
+        val onSoundProblem: () -> Unit,
+    ) {
+        val loops = config.playbackMode == PlaybackMode.LOOP_UNTIL_STOPPED
+        val pauseMs = config.pauseBetweenPlaysSec.coerceIn(0, 30) * 1000L
+        var playsLeft = if (config.playbackMode == PlaybackMode.REPEAT_N_TIMES) config.repeatCount.coerceIn(1, 20) else 1
+
+        /** Ringing time left before the alert gives up, or null for no limit. */
+        var remainingMs: Long? = config.maxRingDurationSec.coerceIn(0, 3600)
+            .takeIf { loops && it > 0 }
+            ?.let { it * 1000L }
+    }
+
+    private suspend fun ring(session: RingSession) {
+        startEffects(session)
+        val limitMs = session.remainingMs
+        if (limitMs == null) {
+            playRepeats(session)
+            return
+        }
+        val startedAtMs = SystemClock.elapsedRealtime()
+        try {
+            withTimeoutOrNull(limitMs) { playRepeats(session) }
+        } finally {
+            session.remainingMs = limitMs - (SystemClock.elapsedRealtime() - startedAtMs)
+        }
+    }
+
+    private suspend fun playRepeats(session: RingSession) {
+        val attributes = buildAudioAttributes(effectiveStream(session.config))
+        while (activeToken.get() == session.token && (session.loops || session.playsLeft > 0)) {
+            keepCpuAwake()
+            val played = playNextSound(session, attributes, loopNatively = session.loops && session.pauseMs == 0L)
+            if (session.loops) {
+                // With nothing left to play, only the vibration goes on.
+                delay(if (played) session.pauseMs else maxOf(session.pauseMs, NOTHING_TO_PLAY_DELAY_MS))
+            } else {
+                session.playsLeft -= 1
+                if (session.playsLeft > 0) delay(session.pauseMs)
+            }
+        }
+    }
+
+    /** Everything around the sound itself: volume, routing, focus, vibration, and the volume ramp. */
+    private suspend fun startEffects(session: RingSession) = whileActive(session) {
+        val config = session.config
+        val stream = effectiveStream(config)
+        keepCpuAwake()
+        config.overrideVolumePercent?.let { volumeRestoreGuard.applyOverride(stream, it) }
+        if (config.forceSpeakerOutput) enableSpeakerRouting()
+        requestFocus(buildAudioAttributes(stream))
+        vibrationController.start(pattern = config.vibration, repeat = session.loops)
+
+        val crescendoSec = config.crescendoSec.coerceIn(0, 30)
+        currentGain = if (crescendoSec > 0) CRESCENDO_START_GAIN else 1.0f
+        if (crescendoSec > 0) crescendoJob = launchCrescendo(session.token, crescendoSec)
+    }
+
+    /** Gives the volume, the speaker, and audio focus back to the call. */
+    private suspend fun holdForCall(session: RingSession) = whileActive(session) {
+        cleanupResources()
+        if (session.config.inCallBehavior == InCallAudioBehavior.VIBRATE_ONLY) {
+            vibrationController.start(session.config.vibration, repeat = false)
+        }
+    }
+
+    /** Serializes changes to shared audio state with [startPlayback] and [stop]. */
+    private suspend fun whileActive(session: RingSession, change: suspend () -> Unit) {
+        withContext(Dispatchers.Main.immediate) {
+            lifecycleMutex.withLock {
+                if (activeToken.get() == session.token) change()
             }
         }
     }
@@ -191,8 +242,6 @@ class AlertAudioPlayer(
 
     private suspend fun stopLocked() {
         activeToken.set(0L)
-        crescendoJob?.cancel()
-        crescendoJob = null
         val jobToCancel = playbackJob
         playbackJob = null
         releasePlayer()
@@ -202,76 +251,83 @@ class AlertAudioPlayer(
     }
 
     private suspend fun cleanupResources() {
+        crescendoJob?.cancel()
+        crescendoJob = null
         releasePlayer()
         vibrationController.stop()
         restoreSpeakerRouting()
         abandonFocus()
         volumeRestoreGuard.restoreIfOverridden()
         currentGain = 1.0f
+        if (wakeLock.isHeld) runCatching { wakeLock.release() }
     }
 
-    private suspend fun playOneCycle(
-        uri: Uri,
+    /** Without this the phone can fall asleep in the pause between two rings and never ring again. */
+    private fun keepCpuAwake() {
+        runCatching { wakeLock.acquire(WAKE_LOCK_TIMEOUT_MS) }
+    }
+
+    /**
+     * Plays the first sound that works and drops the broken ones, so that a missing file is not
+     * retried on every repeat. Returns false once nothing is playable.
+     */
+    private suspend fun playNextSound(
+        session: RingSession,
         attributes: AudioAttributes,
         loopNatively: Boolean,
-    ) {
-        suspendCancellableCoroutine { cont ->
-            val player = MediaPlayer()
-            val gain = synchronized(playerLock) {
-                currentPlayer = player
-                currentGain
-            }
+    ): Boolean {
+        while (session.sounds.isNotEmpty()) {
+            if (playOneCycle(session.sounds.first(), attributes, loopNatively)) return true
+            // Stopping releases the player mid-play, which is not a broken sound.
+            if (activeToken.get() != session.token) return false
+            session.sounds.removeAt(0)
+            session.onSoundProblem()
+        }
+        return false
+    }
 
-            fun finishOnce() {
-                synchronized(playerLock) {
-                    if (currentPlayer === player) currentPlayer = null
-                }
-                runCatching {
-                    if (player.isPlaying) player.stop()
-                    player.release()
-                }
-                if (cont.isActive) cont.resume(Unit)
+    private suspend fun playOneCycle(uri: Uri, attributes: AudioAttributes, loopNatively: Boolean): Boolean {
+        val player = MediaPlayer()
+        synchronized(playerLock) { currentPlayer = player }
+        return try {
+            val prepared = withTimeoutOrNull(PREPARE_TIMEOUT_MS) { prepare(player, uri, attributes) }
+            prepared == true && playToEnd(player, loopNatively)
+        } finally {
+            synchronized(playerLock) {
+                if (currentPlayer === player) currentPlayer = null
             }
-
-            cont.invokeOnCancellation {
-                synchronized(playerLock) {
-                    if (currentPlayer === player) currentPlayer = null
-                }
-                runCatching {
-                    if (player.isPlaying) player.stop()
-                    player.release()
-                }
-            }
-
-            try {
-                player.setAudioAttributes(attributes)
-                player.setDataSource(context, uri)
-                player.isLooping = loopNatively
-                player.setVolume(gain, gain)
-                player.setOnCompletionListener {
-                    if (!loopNatively) finishOnce()
-                }
-                player.setOnErrorListener { _, _, _ ->
-                    finishOnce()
-                    true
-                }
-                player.setOnPreparedListener { mp ->
-                    if (cont.isActive) {
-                        val latestGain = synchronized(playerLock) { currentGain }
-                        runCatching {
-                            mp.setVolume(latestGain, latestGain)
-                            mp.start()
-                        }.onFailure { finishOnce() }
-                    } else {
-                        finishOnce()
-                    }
-                }
-                player.prepareAsync()
-            } catch (_: Exception) {
-                finishOnce()
-            }
+            releaseQuietly(player)
         }
     }
+
+    private suspend fun prepare(player: MediaPlayer, uri: Uri, attributes: AudioAttributes): Boolean =
+        suspendCancellableCoroutine { cont ->
+            player.setOnPreparedListener { if (cont.isActive) cont.resume(true) }
+            player.setOnErrorListener { _, _, _ ->
+                if (cont.isActive) cont.resume(false)
+                true
+            }
+            runCatching {
+                player.setAudioAttributes(attributes)
+                player.setWakeMode(context, PowerManager.PARTIAL_WAKE_LOCK)
+                player.setDataSource(context, uri)
+                player.prepareAsync()
+            }.onFailure { if (cont.isActive) cont.resume(false) }
+        }
+
+    private suspend fun playToEnd(player: MediaPlayer, loopNatively: Boolean): Boolean =
+        suspendCancellableCoroutine { cont ->
+            player.setOnCompletionListener { if (!loopNatively && cont.isActive) cont.resume(true) }
+            player.setOnErrorListener { _, _, _ ->
+                if (cont.isActive) cont.resume(false)
+                true
+            }
+            runCatching {
+                player.isLooping = loopNatively
+                synchronized(playerLock) { player.setVolume(currentGain, currentGain) }
+                player.start()
+            }.onFailure { if (cont.isActive) cont.resume(false) }
+        }
 
     private fun releasePlayer() {
         val player = synchronized(playerLock) {
@@ -279,10 +335,12 @@ class AlertAudioPlayer(
             currentPlayer = null
             p
         } ?: return
-        runCatching {
-            if (player.isPlaying) player.stop()
-            player.release()
-        }
+        releaseQuietly(player)
+    }
+
+    private fun releaseQuietly(player: MediaPlayer) {
+        runCatching { if (player.isPlaying) player.stop() }
+        runCatching { player.release() }
     }
 
     private fun enableSpeakerRouting() {
@@ -320,40 +378,6 @@ class AlertAudioPlayer(
         }
     }
 
-    private fun effectiveStream(config: SoundConfig): AlertAudioStream =
-        if (config.bypassSilentAndDnd) AlertAudioStream.ALARM else config.audioStream
-
-    private fun buildAudioAttributes(stream: AlertAudioStream): AudioAttributes {
-        val usage = when (stream) {
-            AlertAudioStream.ALARM -> AudioAttributes.USAGE_ALARM
-            AlertAudioStream.RINGTONE -> AudioAttributes.USAGE_NOTIFICATION_RINGTONE
-            AlertAudioStream.MEDIA -> AudioAttributes.USAGE_MEDIA
-        }
-        return AudioAttributes.Builder()
-            .setUsage(usage)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            .build()
-    }
-
-    private fun resolveSoundUri(config: SoundConfig): Uri {
-        val candidate = when (config.sourceType) {
-            SoundSourceType.DEFAULT_RINGTONE ->
-                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-            SoundSourceType.DEFAULT_ALARM ->
-                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-            SoundSourceType.DEFAULT_NOTIFICATION ->
-                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            SoundSourceType.CUSTOM_URI ->
-                RuleBundleCodec.sanitizeAudioUri(config.customUri)?.let {
-                    runCatching { it.toUri() }.getOrNull()
-                }
-        }
-        return candidate
-            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-    }
-
     private fun requestFocus(attributes: AudioAttributes) {
         abandonFocus()
         val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
@@ -370,7 +394,27 @@ class AlertAudioPlayer(
         runCatching { audioManager.abandonAudioFocusRequest(req) }
     }
 
-    private companion object {
-        const val CRESCENDO_START_GAIN = 0.15f
+    companion object {
+        private const val CRESCENDO_START_GAIN = 0.15f
+        private const val PREPARE_TIMEOUT_MS = 8_000L
+        private const val NOTHING_TO_PLAY_DELAY_MS = 1_000L
+
+        /** Renewed before every repeat, so it only matters if playback hangs. */
+        private const val WAKE_LOCK_TIMEOUT_MS = 10 * 60_000L
+
+        fun effectiveStream(config: SoundConfig): AlertAudioStream =
+            if (config.bypassSilentAndDnd) AlertAudioStream.ALARM else config.audioStream
+
+        fun buildAudioAttributes(stream: AlertAudioStream): AudioAttributes {
+            val usage = when (stream) {
+                AlertAudioStream.ALARM -> AudioAttributes.USAGE_ALARM
+                AlertAudioStream.RINGTONE -> AudioAttributes.USAGE_NOTIFICATION_RINGTONE
+                AlertAudioStream.MEDIA -> AudioAttributes.USAGE_MEDIA
+            }
+            return AudioAttributes.Builder()
+                .setUsage(usage)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+        }
     }
 }

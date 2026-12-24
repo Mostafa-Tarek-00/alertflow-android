@@ -55,6 +55,8 @@ data class BatterySnapshot(
 data class BluetoothSnapshot(
     val adapterEnabled: Boolean = false,
     val connectedDeviceNames: Set<String> = emptySet(),
+    /** False while connected devices cannot be read (permission missing or first scan still running). */
+    val devicesKnown: Boolean = true,
 ) {
     val hasAnyConnectedDevice: Boolean
         get() = connectedDeviceNames.isNotEmpty()
@@ -67,7 +69,20 @@ data class PostedNotificationSnapshot(
     val title: String,
     val body: String,
     val postedAtMs: Long,
-)
+    /** Timestamp of the newest chat message, when the posting app publishes one. */
+    val messageTimestampMs: Long? = null,
+) {
+    /**
+     * Identifies one message. Re-posting unchanged content keeps the same id, while a new message
+     * in the same conversation gets a new one.
+     */
+    val messageId: String
+        get() = if (messageTimestampMs != null) {
+            "$key|$messageTimestampMs"
+        } else {
+            "$key|${title.hashCode()}|${body.hashCode()}"
+        }
+}
 
 @Serializable
 enum class ImsDetectionMode {
@@ -86,4 +101,8 @@ data class DeviceSnapshot(
     val activeNotifications: List<PostedNotificationSnapshot> = emptyList(),
     val isPhoneCallActive: Boolean = false,
     val imsDetectionMode: ImsDetectionMode = ImsDetectionMode.STANDARD_API,
-)
+) {
+    /** True once at least one SIM reported a real service state (SIM data arrives late on startup). */
+    val hasSimReading: Boolean
+        get() = sims.any { it.serviceState != CellularServiceState.UNKNOWN }
+}

@@ -47,6 +47,7 @@ import io.github.mostafatarek00.alertflow.BuildConfig
 import io.github.mostafatarek00.alertflow.R
 import io.github.mostafatarek00.alertflow.data.AppSettings
 import io.github.mostafatarek00.alertflow.domain.model.AlertEvent
+import io.github.mostafatarek00.alertflow.domain.model.AlertEventKind
 import io.github.mostafatarek00.alertflow.helpers.DiagnosticDisplayHelper
 import io.github.mostafatarek00.alertflow.helpers.RuleDisplayHelper
 import io.github.mostafatarek00.alertflow.monitor.ShizukuStatus
@@ -280,6 +281,9 @@ fun SettingsAndHistoryScreen(
                                 text = event.ruleName,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 12.dp),
                             )
                             Text(
                                 text = RuleDisplayHelper.eventKindLabel(event.kind),
@@ -287,7 +291,9 @@ fun SettingsAndHistoryScreen(
                                 color = MaterialTheme.colorScheme.primary,
                             )
                         }
-                        if (event.detail.isNotBlank()) {
+                        // For every other kind the label already says it, in the user's language.
+                        val hasOwnDetail = event.kind == AlertEventKind.TRIGGERED || event.kind == AlertEventKind.ERROR
+                        if (hasOwnDetail && event.detail.isNotBlank()) {
                             Text(
                                 text = event.detail,
                                 style = MaterialTheme.typography.bodySmall,

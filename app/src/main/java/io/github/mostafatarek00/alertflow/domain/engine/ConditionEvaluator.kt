@@ -2,6 +2,10 @@ package io.github.mostafatarek00.alertflow.domain.engine
 
 import io.github.mostafatarek00.alertflow.domain.model.BatteryLevelCondition
 import io.github.mostafatarek00.alertflow.domain.model.BatteryTemperatureCondition
+import io.github.mostafatarek00.alertflow.domain.model.BluetoothCondition
+import io.github.mostafatarek00.alertflow.domain.model.BluetoothMatchMode
+import io.github.mostafatarek00.alertflow.domain.model.ChargingEventTarget
+import io.github.mostafatarek00.alertflow.domain.model.ChargingStateCondition
 import io.github.mostafatarek00.alertflow.domain.model.Condition
 import io.github.mostafatarek00.alertflow.domain.model.ConditionGroup
 import io.github.mostafatarek00.alertflow.domain.model.ConditionNode
@@ -15,7 +19,19 @@ data class GroupEvaluationResult(
     val matched: Boolean,
     val updatedBatteryArmed: Map<Int, Boolean>,
     val batteryConditionKeys: Set<Int>,
+    val matchedMessageIds: Set<String> = emptySet(),
 )
+
+/**
+ * Conditions that describe something happening (a device disconnects, the charger is unplugged)
+ * rather than a state worth reporting when monitoring starts.
+ */
+private val Condition.describesTransition: Boolean
+    get() = when (this) {
+        is BluetoothCondition -> match != BluetoothMatchMode.ADAPTER_OFF
+        is ChargingStateCondition -> expected != ChargingEventTarget.FULL
+        else -> false
+    }
 
 class ConditionEvaluator(
     private val registry: TriggerPluginRegistry = TriggerPluginRegistry(),
@@ -26,36 +42,38 @@ class ConditionEvaluator(
         batteryArmed: Map<Int, Boolean> = emptyMap(),
         nowMs: Long = snapshot.timestampMs.takeIf { it > 0L } ?: System.currentTimeMillis(),
         timeZone: TimeZone = TimeZone.getDefault(),
+        ignoreTransitions: Boolean = false,
     ): GroupEvaluationResult {
-        val nextArmed = batteryArmed.toMutableMap()
-        val batteryKeys = mutableSetOf<Int>()
-        val counter = intArrayOf(0)
-        val matched = evaluateNode(root, snapshot, batteryArmed, nextArmed, batteryKeys, counter, nowMs, timeZone)
+        val pass = EvaluationPass(snapshot, batteryArmed, nowMs, timeZone, ignoreTransitions)
+        val matched = evaluateNode(root, pass)
         return GroupEvaluationResult(
             matched = matched,
-            updatedBatteryArmed = nextArmed,
-            batteryConditionKeys = batteryKeys,
+            updatedBatteryArmed = pass.nextArmed,
+            batteryConditionKeys = pass.batteryKeys,
+            matchedMessageIds = pass.messageIds,
         )
     }
 
-    private fun evaluateNode(
-        node: ConditionNode,
-        snapshot: DeviceSnapshot,
-        currentArmed: Map<Int, Boolean>,
-        nextArmed: MutableMap<Int, Boolean>,
-        batteryKeys: MutableSet<Int>,
-        counter: IntArray,
-        nowMs: Long,
-        timeZone: TimeZone,
-    ): Boolean = when (node) {
+    private class EvaluationPass(
+        val snapshot: DeviceSnapshot,
+        val currentArmed: Map<Int, Boolean>,
+        val nowMs: Long,
+        val timeZone: TimeZone,
+        val ignoreTransitions: Boolean,
+    ) {
+        val nextArmed: MutableMap<Int, Boolean> = currentArmed.toMutableMap()
+        val batteryKeys = mutableSetOf<Int>()
+        val messageIds = mutableSetOf<String>()
+        var conditionCounter = 0
+    }
+
+    private fun evaluateNode(node: ConditionNode, pass: EvaluationPass): Boolean = when (node) {
         is ConditionGroup -> {
             if (node.children.isEmpty()) {
                 false
             } else {
                 // Evaluate all children so battery hysteresis state updates even under short-circuit logic.
-                val childResults = node.children.map { child ->
-                    evaluateNode(child, snapshot, currentArmed, nextArmed, batteryKeys, counter, nowMs, timeZone)
-                }
+                val childResults = node.children.map { child -> evaluateNode(child, pass) }
                 when (node.operator) {
                     LogicalOperator.AND -> childResults.all { it }
                     LogicalOperator.OR -> childResults.any { it }
@@ -63,22 +81,23 @@ class ConditionEvaluator(
             }
         }
         is Condition -> {
-            val key = counter[0]++
+            val key = pass.conditionCounter++
             if (node is BatteryLevelCondition || node is BatteryTemperatureCondition) {
-                batteryKeys.add(key)
+                pass.batteryKeys.add(key)
             }
             val result = registry.evaluate(
                 condition = node,
-                snapshot = snapshot,
+                snapshot = pass.snapshot,
                 context = ConditionEvalContext(
                     conditionKey = key,
-                    batteryArmed = currentArmed,
-                    nowMs = nowMs,
-                    timeZone = timeZone,
+                    batteryArmed = pass.currentArmed,
+                    nowMs = pass.nowMs,
+                    timeZone = pass.timeZone,
                 ),
             )
-            result.updatedBatteryArmed?.let { (k, armed) -> nextArmed[k] = armed }
-            result.matched
+            result.updatedBatteryArmed?.let { (k, armed) -> pass.nextArmed[k] = armed }
+            pass.messageIds.addAll(result.matchedMessageIds)
+            result.matched && !(pass.ignoreTransitions && node.describesTransition)
         }
     }
 }

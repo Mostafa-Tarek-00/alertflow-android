@@ -10,6 +10,8 @@
     <!-- Strictly opt-in: requested only if user adds a Wi-Fi SSID filter rule -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Strictly opt-in: Android hides the Wi-Fi name from background apps without it -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <!-- Strictly opt-in: requested only if user adds a Bluetooth rule -->
     <uses-permission
         android:name="android.permission.BLUETOOTH"
@@ -104,6 +106,15 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- Receives the Shizuku binder for optional Enhanced IMS Mode. The permission limits callers to the shell. -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
         <!-- AndroidX per-app language support for API 26-32 -->
         <service

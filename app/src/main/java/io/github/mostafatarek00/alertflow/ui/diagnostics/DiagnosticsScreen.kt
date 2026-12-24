@@ -191,7 +191,7 @@ fun DiagnosticsScreen(
                     )
                     val bat = snapshot.battery
                     MetricRow(
-                        label = stringResource(R.string.editor_battery_percent),
+                        label = stringResource(R.string.cond_battery_level),
                         value = if (bat.levelPercent >= 0) "${bat.levelPercent}%" else "—",
                     )
                     MetricRow(

@@ -2,13 +2,15 @@ package io.github.mostafatarek00.alertflow.domain.engine
 
 import io.github.mostafatarek00.alertflow.domain.model.AlertEvent
 import io.github.mostafatarek00.alertflow.domain.model.AlertEventKind
+import io.github.mostafatarek00.alertflow.domain.model.ConditionGroup
+import io.github.mostafatarek00.alertflow.domain.model.ConditionNode
 import io.github.mostafatarek00.alertflow.domain.model.DeviceSnapshot
-import io.github.mostafatarek00.alertflow.domain.model.InCallAudioBehavior
 import io.github.mostafatarek00.alertflow.domain.model.QuietHoursBehavior
 import io.github.mostafatarek00.alertflow.domain.model.Rule
 import io.github.mostafatarek00.alertflow.domain.model.RuleLifecyclePhase
 import io.github.mostafatarek00.alertflow.domain.model.RuleRole
 import io.github.mostafatarek00.alertflow.domain.model.RuleRuntimeState
+import io.github.mostafatarek00.alertflow.domain.model.TimeWindowCondition
 import java.util.TimeZone
 
 sealed interface EngineCommand {
@@ -20,7 +22,8 @@ sealed interface EngineCommand {
         val previousNotificationId: Int? = null,
         val isWifiRenotify: Boolean = false,
         val suppressAudio: Boolean = false,
-        val vibrateOnly: Boolean = false,
+        /** A newer message arrived while this rule was still alerting. */
+        val isFollowUp: Boolean = false,
     ) : EngineCommand
 
     data class CancelRuleAlert(
@@ -53,6 +56,7 @@ class RuleStateMachine(
         snapshot: DeviceSnapshot,
         nowMs: Long,
         timeZone: TimeZone = TimeZone.getDefault(),
+        radioSettleUntilMs: Long? = null,
     ): EngineStepResult {
         if (snapshot.airplaneModeOn && previousSnapshot?.airplaneModeOn != true) {
             airplaneModeTurnedOnAtMs = nowMs
@@ -63,6 +67,11 @@ class RuleStateMachine(
         val wifiJustDropped = previousSnapshot?.wifi?.connected == true && !snapshot.wifi.connected
         val wifiReadyNow = snapshot.wifi.connected && (snapshot.wifi.validated || previousSnapshot?.wifi?.connected == false)
 
+        // Right after boot the SIMs are still registering, which is not an outage.
+        val radioSettling = radioSettleUntilMs != null &&
+            nowMs < radioSettleUntilMs &&
+            (snapshot.sims.isEmpty() || snapshot.sims.any { !it.isCellularInService })
+
         val states = currentStates.toMutableMap()
         val commands = mutableListOf<EngineCommand>()
         val ruleById = rules.associateBy { it.id }
@@ -71,7 +80,8 @@ class RuleStateMachine(
         val enabledIds = rules.filter { it.enabled }.map { it.id }.toSet()
         for ((ruleId, state) in states.toMap()) {
             if (ruleId !in enabledIds) {
-                if (state.phase == RuleLifecyclePhase.ACTIVE) {
+                // The alarm can outlive the ACTIVE phase when the condition clears without auto-stop.
+                if (state.phase == RuleLifecyclePhase.ACTIVE || state.activeNotificationId != null) {
                     commands.add(
                         EngineCommand.CancelRuleAlert(
                             ruleId = ruleId,
@@ -91,6 +101,15 @@ class RuleStateMachine(
         for (rule in rules) {
             if (!rule.enabled) continue
             var state = states[rule.id] ?: RuleRuntimeState()
+            if (state.evaluatedConditions != rule.conditionGroup) {
+                state = state.restartedFor(rule.conditionGroup)
+            }
+
+            val dependsOnSim = SimMatcher.dependsOnSim(rule.conditionGroup)
+            if (dependsOnSim && radioSettling) {
+                states[rule.id] = state
+                continue
+            }
 
             val eval = evaluator.evaluate(
                 root = rule.conditionGroup,
@@ -122,6 +141,7 @@ class RuleStateMachine(
                     eval = eval,
                     snapshot = snapshot,
                     nowMs = nowMs,
+                    timeZone = timeZone,
                     quietAudioSilenced = inQuietHours && rule.quietHours.behavior == QuietHoursBehavior.SILENCE_AUDIO_ONLY,
                     states = states,
                     commands = commands,
@@ -134,7 +154,8 @@ class RuleStateMachine(
                     commands = commands,
                 )
             }
-            if (!state.hasSeenBaseline) {
+            // A snapshot without SIM data says nothing about a SIM rule, so it cannot be its baseline.
+            if (!state.hasSeenBaseline && (!dependsOnSim || snapshot.hasSimReading)) {
                 state = state.copy(hasSeenBaseline = true)
             }
 
@@ -178,7 +199,13 @@ class RuleStateMachine(
             states[rule.id] = state
         }
 
-        val nextWakeup = computeNextWakeupMs(rules, states, nowMs)
+        val nextWakeup = computeNextWakeupMs(
+            rules = rules,
+            states = states,
+            nowMs = nowMs,
+            timeZone = timeZone,
+            radioSettleUntilMs = radioSettleUntilMs.takeIf { radioSettling },
+        )
         return EngineStepResult(
             runtimeStates = states,
             commands = commands,
@@ -196,10 +223,14 @@ class RuleStateMachine(
         val state = states[ruleId] ?: return EngineStepResult(states, emptyList(), null)
         val notifId = state.activeNotificationId
         states[ruleId] = state.copy(
-            phase = RuleLifecyclePhase.ACKNOWLEDGED,
+            // Only an ongoing condition needs silencing. Once it cleared, the rule is already re-armed
+            // and acknowledging it here would swallow the next outage.
+            phase = if (state.phase == RuleLifecyclePhase.ACTIVE) RuleLifecyclePhase.ACKNOWLEDGED else state.phase,
             pendingWifiRenotify = false,
             activeNotificationId = null,
             lastEpisodeEndedMs = nowMs,
+            handledMessageIds = rememberHandled(state.handledMessageIds, state.matchedMessageIds),
+            followUpReadyAtMs = null,
         )
         val commands = listOf(
             EngineCommand.CancelRuleAlert(
@@ -227,14 +258,27 @@ class RuleStateMachine(
         eval: GroupEvaluationResult,
         snapshot: DeviceSnapshot,
         nowMs: Long,
+        timeZone: TimeZone,
         quietAudioSilenced: Boolean,
         states: MutableMap<String, RuleRuntimeState>,
         commands: MutableList<EngineCommand>,
     ): RuleRuntimeState {
-        var updated = state.copy(conditionFalseSinceMs = null)
+        var updated = state.copy(conditionFalseSinceMs = null, matchedMessageIds = eval.matchedMessageIds)
 
-        // Prevent Restore rules from firing spuriously on the initial healthy baseline when monitoring starts.
-        if (rule.role == RuleRole.RESTORE && !updated.hasSeenBaseline) {
+        // Prevent Restore rules, and rules about an event such as "headset disconnected", from firing
+        // just because monitoring started while the condition was already true.
+        val isStartupOnly = !updated.hasSeenBaseline && (
+            rule.role == RuleRole.RESTORE ||
+                !evaluator.evaluate(
+                    root = rule.conditionGroup,
+                    snapshot = snapshot,
+                    batteryArmed = state.batteryArmed,
+                    nowMs = nowMs,
+                    timeZone = timeZone,
+                    ignoreTransitions = true,
+                ).matched
+            )
+        if (isStartupOnly) {
             val hasLinkedActiveAlert = rule.linkedCancelRuleIds.any { targetId ->
                 val targetPhase = states[targetId]?.phase
                 targetPhase == RuleLifecyclePhase.ACTIVE || targetPhase == RuleLifecyclePhase.ACKNOWLEDGED
@@ -243,8 +287,33 @@ class RuleStateMachine(
                 return updated.copy(
                     phase = RuleLifecyclePhase.ACKNOWLEDGED,
                     hasSeenBaseline = true,
+                    handledMessageIds = rememberHandled(updated.handledMessageIds, eval.matchedMessageIds),
                 )
             }
+        }
+
+        val cooldownMs = rule.delivery.cooldownSec.coerceAtLeast(0) * 1000L
+
+        // The condition stays true while an older message sits unread, so a newer message has to
+        // re-alert on its own instead of waiting for the condition to clear.
+        val isOngoing = updated.phase == RuleLifecyclePhase.ACTIVE || updated.phase == RuleLifecyclePhase.ACKNOWLEDGED
+        if (isOngoing) {
+            val hasNewMessage = (eval.matchedMessageIds - updated.handledMessageIds).isNotEmpty()
+            val readyAtMs = maxOf(updated.lastTriggeredMs, updated.lastEpisodeEndedMs) + cooldownMs
+            if (hasNewMessage && nowMs >= readyAtMs) {
+                return fire(
+                    rule = rule,
+                    state = updated.copy(conditionTrueSinceMs = nowMs),
+                    eval = eval,
+                    snapshot = snapshot,
+                    nowMs = nowMs,
+                    quietAudioSilenced = quietAudioSilenced,
+                    states = states,
+                    commands = commands,
+                    isFollowUp = updated.phase == RuleLifecyclePhase.ACTIVE,
+                )
+            }
+            updated = updated.copy(followUpReadyAtMs = readyAtMs.takeIf { hasNewMessage })
         }
 
         when (updated.phase) {
@@ -263,7 +332,6 @@ class RuleStateMachine(
             -> Unit
         }
 
-        val cooldownMs = rule.delivery.cooldownSec.coerceAtLeast(0) * 1000L
         if (updated.lastEpisodeEndedMs > 0L && (nowMs - updated.lastEpisodeEndedMs) < cooldownMs) {
             return updated.copy(
                 phase = RuleLifecyclePhase.DEBOUNCING,
@@ -280,33 +348,53 @@ class RuleStateMachine(
             )
         }
 
+        return fire(
+            rule = rule,
+            state = updated.copy(conditionTrueSinceMs = trueSince),
+            eval = eval,
+            snapshot = snapshot,
+            nowMs = nowMs,
+            quietAudioSilenced = quietAudioSilenced,
+            states = states,
+            commands = commands,
+        )
+    }
+
+    private fun fire(
+        rule: Rule,
+        state: RuleRuntimeState,
+        eval: GroupEvaluationResult,
+        snapshot: DeviceSnapshot,
+        nowMs: Long,
+        quietAudioSilenced: Boolean,
+        states: MutableMap<String, RuleRuntimeState>,
+        commands: MutableList<EngineCommand>,
+        isFollowUp: Boolean = false,
+    ): RuleRuntimeState {
         val formatted = TemplateFormatter.format(rule, snapshot)
-        val previousId = updated.activeNotificationId
+        val previousId = state.activeNotificationId
         val nextId = allocateNotificationId()
 
         // Disarm battery hysteresis keys once the rule actually fires.
-        val disarmedBattery = updated.batteryArmed.toMutableMap()
+        val disarmedBattery = state.batteryArmed.toMutableMap()
         eval.batteryConditionKeys.forEach { key -> disarmedBattery[key] = false }
 
         val needsWifiSync = rule.delivery.reNotifyOnWifiReconnect &&
             rule.notification.enabled &&
             (!snapshot.wifi.connected || !snapshot.wifi.validated)
 
-        updated = updated.copy(
+        val updated = state.copy(
             phase = RuleLifecyclePhase.ACTIVE,
             hasSeenBaseline = true,
-            conditionTrueSinceMs = trueSince,
             lastTriggeredMs = nowMs,
             activeNotificationId = nextId,
             pendingWifiRenotify = needsWifiSync,
             batteryArmed = disarmedBattery,
+            handledMessageIds = rememberHandled(state.handledMessageIds, eval.matchedMessageIds),
+            followUpReadyAtMs = null,
         )
 
         cancelLinkedRules(rule, states, commands, nowMs)
-
-        val callSilenced = snapshot.isPhoneCallActive && rule.sound.inCallBehavior == InCallAudioBehavior.MUTE_AUDIO
-        val callVibrateOnly = snapshot.isPhoneCallActive && rule.sound.inCallBehavior == InCallAudioBehavior.VIBRATE_ONLY
-        val suppressAudio = quietAudioSilenced || callSilenced || callVibrateOnly
 
         commands.add(
             EngineCommand.TriggerRule(
@@ -316,8 +404,8 @@ class RuleStateMachine(
                 notificationId = nextId,
                 previousNotificationId = previousId,
                 isWifiRenotify = false,
-                suppressAudio = suppressAudio,
-                vibrateOnly = callVibrateOnly && !quietAudioSilenced,
+                suppressAudio = quietAudioSilenced,
+                isFollowUp = isFollowUp,
             ),
         )
         commands.add(
@@ -369,9 +457,29 @@ class RuleStateMachine(
                 hasSeenBaseline = true,
                 lastEpisodeEndedMs = nowMs,
                 batteryArmed = targetState.batteryArmed,
+                evaluatedConditions = targetState.evaluatedConditions,
+                handledMessageIds = rememberHandled(targetState.handledMessageIds, targetState.matchedMessageIds),
             )
         }
     }
+
+    /**
+     * An edited rule starts over. Otherwise a battery alert that just fired at 20% would stay
+     * disarmed after being changed to 19% and miss it.
+     */
+    private fun RuleRuntimeState.restartedFor(conditions: ConditionGroup): RuleRuntimeState =
+        if (evaluatedConditions == null) {
+            copy(evaluatedConditions = conditions)
+        } else {
+            RuleRuntimeState(
+                evaluatedConditions = conditions,
+                activeNotificationId = activeNotificationId,
+                handledMessageIds = handledMessageIds,
+            )
+        }
+
+    private fun rememberHandled(handled: Set<String>, matched: Set<String>): Set<String> =
+        (handled - matched + matched).toList().takeLast(MAX_HANDLED_MESSAGES).toSet()
 
     private fun handleUnmatched(
         rule: Rule,
@@ -379,7 +487,11 @@ class RuleStateMachine(
         nowMs: Long,
         commands: MutableList<EngineCommand>,
     ): RuleRuntimeState {
-        var updated = state.copy(conditionTrueSinceMs = null)
+        val updated = state.copy(
+            conditionTrueSinceMs = null,
+            matchedMessageIds = emptySet(),
+            followUpReadyAtMs = null,
+        )
 
         return when (updated.phase) {
             RuleLifecyclePhase.IDLE -> updated.copy(conditionFalseSinceMs = null)
@@ -458,6 +570,8 @@ class RuleStateMachine(
         rules: List<Rule>,
         states: Map<String, RuleRuntimeState>,
         nowMs: Long,
+        timeZone: TimeZone,
+        radioSettleUntilMs: Long?,
     ): Long? {
         var earliest: Long? = null
         fun consider(targetMs: Long) {
@@ -466,9 +580,13 @@ class RuleStateMachine(
             }
         }
 
+        radioSettleUntilMs?.let { consider(it) }
+
         for (rule in rules) {
             if (!rule.enabled) continue
+            nextScheduleBoundaryMs(rule, nowMs, timeZone)?.let { consider(it) }
             val state = states[rule.id] ?: continue
+            state.followUpReadyAtMs?.let { consider(it) }
             when (state.phase) {
                 RuleLifecyclePhase.DEBOUNCING -> {
                     val trueSince = state.conditionTrueSinceMs ?: nowMs
@@ -492,6 +610,23 @@ class RuleStateMachine(
             }
         }
         return earliest
+    }
+
+    private fun nextScheduleBoundaryMs(rule: Rule, nowMs: Long, timeZone: TimeZone): Long? {
+        val quietHoursBoundary = rule.quietHours
+            .takeIf { it.enabled && it.behavior == QuietHoursBehavior.SUPPRESS_ALL }
+            ?.let {
+                ScheduleEvaluator.nextBoundaryMs(nowMs, it.startMinutesOfDay, it.endMinutesOfDay, it.daysOfWeek, timeZone)
+            }
+        return (timeWindows(rule.conditionGroup).mapNotNull {
+            ScheduleEvaluator.nextBoundaryMs(nowMs, it.startMinutesOfDay, it.endMinutesOfDay, it.daysOfWeek, timeZone)
+        } + listOfNotNull(quietHoursBoundary)).minOrNull()
+    }
+
+    private fun timeWindows(node: ConditionNode): List<TimeWindowCondition> = when (node) {
+        is ConditionGroup -> node.children.flatMap { timeWindows(it) }
+        is TimeWindowCondition -> listOf(node)
+        else -> emptyList()
     }
 
     private fun allocateNotificationId(): Int {
@@ -519,5 +654,9 @@ class RuleStateMachine(
     private fun nextEventId(nowMs: Long): String {
         eventCounter += 1
         return "evt-$nowMs-$eventCounter"
+    }
+
+    private companion object {
+        const val MAX_HANDLED_MESSAGES = 200
     }
 }

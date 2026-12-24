@@ -1,6 +1,7 @@
 package io.github.mostafatarek00.alertflow.domain.plugin
 
 import io.github.mostafatarek00.alertflow.domain.engine.BatteryHysteresis
+import io.github.mostafatarek00.alertflow.domain.engine.NotificationMatcher
 import io.github.mostafatarek00.alertflow.domain.engine.ScheduleEvaluator
 import io.github.mostafatarek00.alertflow.domain.engine.SimMatcher
 import io.github.mostafatarek00.alertflow.domain.model.AirplaneModeCondition
@@ -17,7 +18,6 @@ import io.github.mostafatarek00.alertflow.domain.model.ChargingStateCondition
 import io.github.mostafatarek00.alertflow.domain.model.ChargingStatus
 import io.github.mostafatarek00.alertflow.domain.model.Condition
 import io.github.mostafatarek00.alertflow.domain.model.DeviceSnapshot
-import io.github.mostafatarek00.alertflow.domain.model.NotificationMatchField
 import io.github.mostafatarek00.alertflow.domain.model.TimeWindowCondition
 import io.github.mostafatarek00.alertflow.domain.model.VolteStateCondition
 import io.github.mostafatarek00.alertflow.domain.model.VowifiStateCondition
@@ -42,6 +42,7 @@ data class ConditionEvalContext(
 data class ConditionPluginResult(
     val matched: Boolean,
     val updatedBatteryArmed: Pair<Int, Boolean>? = null,
+    val matchedMessageIds: Set<String> = emptySet(),
 )
 
 interface ConditionPlugin<T : Condition> {
@@ -129,8 +130,11 @@ private object WifiStatePlugin : ConditionPlugin<WifiStateCondition> {
             WifiMatchMode.DISABLED -> !wifi.enabled
             WifiMatchMode.CONNECTED ->
                 wifi.connected && (ssidFilter.isEmpty() || wifi.ssid.equals(ssidFilter, ignoreCase = true))
+            // Android hides the network name without location access. A hidden name is unknown,
+            // not a different network, so it must never count as "away from <network>".
             WifiMatchMode.DISCONNECTED ->
-                if (ssidFilter.isEmpty()) !wifi.connected else !wifi.connected || !wifi.ssid.equals(ssidFilter, ignoreCase = true)
+                !wifi.connected ||
+                    (ssidFilter.isNotEmpty() && wifi.ssid != null && !wifi.ssid.equals(ssidFilter, ignoreCase = true))
         }
         return ConditionPluginResult(matched = matched)
     }
@@ -276,33 +280,11 @@ private object AppNotificationPlugin : ConditionPlugin<AppNotificationCondition>
         snapshot: DeviceSnapshot,
         context: ConditionEvalContext,
     ): ConditionPluginResult {
-        val pkgFilter = condition.packageName.trim().lowercase()
-        val includes = condition.includeKeywords.map { it.trim().lowercase() }.filter { it.isNotEmpty() }
-        val excludes = condition.excludeKeywords.map { it.trim().lowercase() }.filter { it.isNotEmpty() }
-
-        // Prevent accidental wildcard rules matching every notification on the phone.
-        if (pkgFilter.isEmpty() && includes.isEmpty()) {
-            return ConditionPluginResult(matched = false)
-        }
-
-        val matched = snapshot.activeNotifications.any { notif ->
-            val pkg = notif.packageName.lowercase()
-            // Never trigger on AlertFlow's own notifications (prevents infinite alert loops).
-            if (pkg == TriggerPluginRegistry.SELF_PACKAGE_ID) return@any false
-            if (pkgFilter.isNotEmpty() && pkg != pkgFilter && !pkg.contains(pkgFilter)) return@any false
-
-            val fullText = "${notif.title} ${notif.body}".lowercase()
-            if (excludes.any { fullText.contains(it) }) return@any false
-            if (includes.isEmpty()) return@any true
-
-            val haystack = when (condition.matchField) {
-                NotificationMatchField.TITLE -> notif.title.lowercase()
-                NotificationMatchField.BODY -> notif.body.lowercase()
-                NotificationMatchField.BOTH -> fullText
-            }
-            includes.any { haystack.contains(it) }
-        }
-        return ConditionPluginResult(matched = matched)
+        val messages = snapshot.activeNotifications.filter { NotificationMatcher.matches(condition, it) }
+        return ConditionPluginResult(
+            matched = messages.isNotEmpty(),
+            matchedMessageIds = messages.mapTo(mutableSetOf()) { it.messageId },
+        )
     }
 }
 
@@ -326,7 +308,7 @@ private object BluetoothPlugin : ConditionPlugin<BluetoothCondition> {
         val matched = when (condition.match) {
             BluetoothMatchMode.ADAPTER_OFF -> !bt.adapterEnabled
             BluetoothMatchMode.CONNECTED -> bt.adapterEnabled && hasTargetDevice
-            BluetoothMatchMode.DISCONNECTED -> !bt.adapterEnabled || !hasTargetDevice
+            BluetoothMatchMode.DISCONNECTED -> !bt.adapterEnabled || (bt.devicesKnown && !hasTargetDevice)
         }
         return ConditionPluginResult(matched = matched)
     }
@@ -342,9 +324,8 @@ private object TimeWindowPlugin : ConditionPlugin<TimeWindowCondition> {
         snapshot: DeviceSnapshot,
         context: ConditionEvalContext,
     ): ConditionPluginResult {
-        val ts = if (snapshot.timestampMs > 0L) snapshot.timestampMs else context.nowMs
         val matched = ScheduleEvaluator.isInsideWindow(
-            epochMs = ts,
+            epochMs = context.nowMs,
             startMinutesOfDay = condition.startMinutesOfDay,
             endMinutesOfDay = condition.endMinutesOfDay,
             daysOfWeek = condition.daysOfWeek,

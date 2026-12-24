@@ -140,6 +140,8 @@ class TelephonyMonitor(
 
     private fun ensureSubscriptionsListenerRegistered() {
         if (subscriptionsListenerRegistered || !PermissionUtils.hasPhoneState(context)) return
+        // Set first: the listener may be called while it is being added, and it ends up here again.
+        subscriptionsListenerRegistered = true
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 subscriptionManager.addOnSubscriptionsChangedListener(
@@ -150,8 +152,7 @@ class TelephonyMonitor(
                 @Suppress("DEPRECATION")
                 subscriptionManager.addOnSubscriptionsChangedListener(subscriptionsListener)
             }
-            subscriptionsListenerRegistered = true
-        }
+        }.onFailure { subscriptionsListenerRegistered = false }
     }
 
     @SuppressLint("MissingPermission")

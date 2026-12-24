@@ -3,48 +3,47 @@ package io.github.mostafatarek00.alertflow.data
 import android.content.Context
 import io.github.mostafatarek00.alertflow.domain.codec.RuleBundleCodec
 import io.github.mostafatarek00.alertflow.domain.model.Rule
-import io.github.mostafatarek00.alertflow.domain.plugin.RuleTemplate
-import io.github.mostafatarek00.alertflow.utils.AtomicFileStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.io.File
 import java.util.UUID
 
-class RuleRepository(private val context: Context) {
+class RuleRepository(context: Context) {
 
     private val mutex = Mutex()
-    private val file: File by lazy { File(context.filesDir, "rules_v1.json") }
+    private val store by lazy { RuleFileStore(context.filesDir) }
     private val _rules = MutableStateFlow<List<Rule>>(emptyList())
     val rules: StateFlow<List<Rule>> = _rules.asStateFlow()
 
-    @Volatile
+    private val _fileProblem = MutableStateFlow<RuleFileProblem?>(null)
+    val fileProblem: StateFlow<RuleFileProblem?> = _fileProblem.asStateFlow()
+
     private var loaded = false
 
     suspend fun ensureLoaded() {
-        if (loaded) return
-        load()
+        // Checked under the lock: a second load would find the repaired file and drop the notice.
+        mutex.withLock { if (!loaded) loadLocked() }
     }
 
-    suspend fun load() {
-        mutex.withLock {
-            val raw = AtomicFileStore.readTextOrNull(file)
-            _rules.value = if (raw.isNullOrBlank()) emptyList() else RuleBundleCodec.decodeRulesList(raw)
-            loaded = true
-        }
+    fun onFileProblemShown() {
+        _fileProblem.value = null
     }
 
-    suspend fun upsert(rule: Rule) {
-        val clean = RuleBundleCodec.sanitizeRule(rule)
+    private suspend fun loadLocked() {
+        val result = store.load()
+        _rules.value = result.rules
+        _fileProblem.value = result.problem
+        loaded = true
+    }
+
+    /** Adds new rules and replaces existing ones in a single write. */
+    suspend fun upsert(rules: List<Rule>) {
+        val changed = rules.map { RuleBundleCodec.sanitizeRule(it) }.associateBy { it.id }
         update { current ->
-            val index = current.indexOfFirst { it.id == clean.id }
-            if (index >= 0) {
-                current.toMutableList().apply { this[index] = clean }
-            } else {
-                current + clean
-            }
+            val knownIds = current.map { it.id }.toSet()
+            current.map { changed[it.id] ?: it } + changed.values.filter { it.id !in knownIds }
         }
     }
 
@@ -68,22 +67,6 @@ class RuleRepository(private val context: Context) {
         }
     }
 
-    suspend fun addTemplate(template: RuleTemplate): List<Rule> {
-        val idMap = template.rules.associate { it.id to "rule-${UUID.randomUUID().toString().take(8)}" }
-        val instantiated = template.rules.map { rule ->
-            val newId = idMap.getValue(rule.id)
-            val remappedLinks = rule.linkedCancelRuleIds.map { oldId -> idMap[oldId] ?: oldId }
-            RuleBundleCodec.sanitizeRule(
-                rule.copy(
-                    id = newId,
-                    linkedCancelRuleIds = remappedLinks,
-                ),
-            )
-        }
-        update { current -> current + instantiated }
-        return instantiated
-    }
-
     suspend fun importRules(rawJson: String, replaceExisting: Boolean): Int {
         val imported = RuleBundleCodec.importBundle(rawJson)
         update { current ->
@@ -95,7 +78,7 @@ class RuleRepository(private val context: Context) {
                     val uniqueId = if (existingIds.add(rule.id)) {
                         rule.id
                     } else {
-                        "rule-${UUID.randomUUID().toString().take(8)}".also { existingIds.add(it) }
+                        newRuleId().also { existingIds.add(it) }
                     }
                     rule.copy(id = uniqueId)
                 }
@@ -109,14 +92,14 @@ class RuleRepository(private val context: Context) {
 
     private suspend fun update(transform: (List<Rule>) -> List<Rule>) {
         mutex.withLock {
-            if (!loaded) {
-                val raw = AtomicFileStore.readTextOrNull(file)
-                _rules.value = if (raw.isNullOrBlank()) emptyList() else RuleBundleCodec.decodeRulesList(raw)
-                loaded = true
-            }
+            if (!loaded) loadLocked()
             val next = transform(_rules.value)
-            AtomicFileStore.writeTextAtomic(file, RuleBundleCodec.exportBundle(next))
+            store.save(next)
             _rules.value = next
         }
+    }
+
+    companion object {
+        fun newRuleId(): String = "rule-${UUID.randomUUID().toString().take(8)}"
     }
 }

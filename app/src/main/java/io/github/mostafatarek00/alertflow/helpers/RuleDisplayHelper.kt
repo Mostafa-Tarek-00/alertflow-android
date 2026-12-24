@@ -1,6 +1,20 @@
 package io.github.mostafatarek00.alertflow.helpers
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.filled.AirplanemodeActive
+import androidx.compose.material.icons.filled.BatteryStd
+import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.PhoneInTalk
+import androidx.compose.material.icons.filled.Power
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.SignalCellularAlt
+import androidx.compose.material.icons.filled.Thermostat
+import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.filled.WifiCalling3
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import io.github.mostafatarek00.alertflow.R
 import io.github.mostafatarek00.alertflow.domain.engine.ScheduleEvaluator
@@ -27,9 +41,9 @@ import io.github.mostafatarek00.alertflow.domain.model.NotificationMatchField
 import io.github.mostafatarek00.alertflow.domain.model.PlaybackMode
 import io.github.mostafatarek00.alertflow.domain.model.QuietHoursBehavior
 import io.github.mostafatarek00.alertflow.domain.model.RuleLifecyclePhase
-import io.github.mostafatarek00.alertflow.domain.model.RuleRole
 import io.github.mostafatarek00.alertflow.domain.model.SimSelector
 import io.github.mostafatarek00.alertflow.domain.model.SimTargetType
+import io.github.mostafatarek00.alertflow.domain.model.SoundConfig
 import io.github.mostafatarek00.alertflow.domain.model.SoundSourceType
 import io.github.mostafatarek00.alertflow.domain.model.TimeWindowCondition
 import io.github.mostafatarek00.alertflow.domain.model.VibrationPattern
@@ -43,12 +57,6 @@ import io.github.mostafatarek00.alertflow.domain.model.WifiStateCondition
  * audio/schedule configuration, lifecycle phases, and alert events.
  */
 object RuleDisplayHelper {
-
-    @Composable
-    fun roleLabel(role: RuleRole): String = when (role) {
-        RuleRole.ALERT -> stringResource(R.string.role_alert)
-        RuleRole.RESTORE -> stringResource(R.string.role_restore)
-    }
 
     @Composable
     fun phaseLabel(phase: RuleLifecyclePhase): String = when (phase) {
@@ -84,6 +92,21 @@ object RuleDisplayHelper {
     }
 
     @Composable
+    fun conditionTypeHint(condition: Condition): String = when (condition) {
+        is AirplaneModeCondition -> stringResource(R.string.cond_airplane_hint)
+        is WifiStateCondition -> stringResource(R.string.cond_wifi_hint)
+        is CellularStateCondition -> stringResource(R.string.cond_cellular_hint)
+        is VolteStateCondition -> stringResource(R.string.cond_volte_hint)
+        is VowifiStateCondition -> stringResource(R.string.cond_vowifi_hint)
+        is BatteryLevelCondition -> stringResource(R.string.cond_battery_level_hint)
+        is BatteryTemperatureCondition -> stringResource(R.string.cond_battery_temp_hint)
+        is ChargingStateCondition -> stringResource(R.string.cond_charging_state_hint)
+        is AppNotificationCondition -> stringResource(R.string.cond_app_notification_hint)
+        is BluetoothCondition -> stringResource(R.string.cond_bluetooth_hint)
+        is TimeWindowCondition -> stringResource(R.string.cond_time_window_hint)
+    }
+
+    @Composable
     fun wifiModeLabel(mode: WifiMatchMode): String = when (mode) {
         WifiMatchMode.ENABLED -> stringResource(R.string.wifi_enabled)
         WifiMatchMode.DISABLED -> stringResource(R.string.wifi_disabled)
@@ -104,8 +127,8 @@ object RuleDisplayHelper {
 
     @Composable
     fun batteryFilterLabel(filter: BatteryChargingFilter): String = when (filter) {
-        BatteryChargingFilter.DISCHARGING -> stringResource(R.string.bat_discharging)
-        BatteryChargingFilter.CHARGING -> stringResource(R.string.bat_charging)
+        BatteryChargingFilter.DISCHARGING -> stringResource(R.string.bat_filter_unplugged)
+        BatteryChargingFilter.CHARGING -> stringResource(R.string.bat_filter_charging)
         BatteryChargingFilter.ANY -> stringResource(R.string.bat_either)
     }
 
@@ -138,12 +161,13 @@ object RuleDisplayHelper {
         PlaybackMode.SILENT -> stringResource(R.string.playback_silent)
     }
 
+    /** Tab titles for the phone tone categories. */
     @Composable
     fun soundSourceLabel(source: SoundSourceType): String = when (source) {
-        SoundSourceType.DEFAULT_RINGTONE -> stringResource(R.string.sound_default_ringtone)
-        SoundSourceType.DEFAULT_ALARM -> stringResource(R.string.sound_default_alarm)
-        SoundSourceType.DEFAULT_NOTIFICATION -> stringResource(R.string.sound_default_notification)
-        SoundSourceType.CUSTOM_URI -> stringResource(R.string.sound_custom_file)
+        SoundSourceType.DEFAULT_RINGTONE -> stringResource(R.string.sound_tab_ringtones)
+        SoundSourceType.DEFAULT_ALARM -> stringResource(R.string.sound_tab_alarms)
+        SoundSourceType.DEFAULT_NOTIFICATION -> stringResource(R.string.sound_tab_notifications)
+        SoundSourceType.CUSTOM_URI -> stringResource(R.string.sound_tab_file)
     }
 
     @Composable
@@ -184,71 +208,167 @@ object RuleDisplayHelper {
         AlertEventKind.ERROR -> stringResource(R.string.event_error)
     }
 
+    /** Plain-language description of the conditions, also used to name alerts. */
     @Composable
     fun summarizeConditionTree(node: ConditionNode): String = when (node) {
         is ConditionGroup -> {
-            if (node.children.isEmpty()) {
-                "—"
-            } else {
-                val sep = if (node.operator == LogicalOperator.AND) {
-                    " ${stringResource(R.string.logic_and_short)} "
-                } else {
-                    " ${stringResource(R.string.logic_or_short)} "
-                }
-                node.children.map { child ->
+            val separator = stringResource(
+                if (node.operator == LogicalOperator.AND) R.string.logic_and_short else R.string.logic_or_short,
+            )
+            node.children
+                .map { child ->
                     val text = summarizeConditionTree(child)
                     if (child is ConditionGroup) "($text)" else text
-                }.joinToString(sep)
-            }
+                }
+                .joinToString(" $separator ")
         }
-        is AirplaneModeCondition -> {
-            val state = if (node.expectedOn) stringResource(R.string.toggle_state_on) else stringResource(R.string.toggle_state_off)
-            "${stringResource(R.string.cond_airplane)}: $state"
-        }
-        is WifiStateCondition -> {
-            val suffix = if (node.ssidFilter.isNotBlank()) " (${node.ssidFilter})" else ""
-            "${stringResource(R.string.cond_wifi)}: ${wifiModeLabel(node.match)}$suffix"
-        }
-        is CellularStateCondition -> {
-            val extra = if (node.match == CellularMatchMode.SIGNAL_AT_LEAST) " >=${node.minSignalBars}/4" else ""
-            "${simLabel(node.sim)} • ${cellularModeLabel(node.match)}$extra"
-        }
-        is VolteStateCondition -> {
-            val cap = if (node.expectedActive) stringResource(R.string.cap_active) else stringResource(R.string.cap_inactive)
-            "${simLabel(node.sim)} • VoLTE $cap"
-        }
-        is VowifiStateCondition -> {
-            val cap = if (node.expectedActive) stringResource(R.string.cap_active) else stringResource(R.string.cap_inactive)
-            "${simLabel(node.sim)} • VoWiFi $cap"
-        }
-        is BatteryLevelCondition -> {
-            val op = opSymbol(node.operator)
-            "${stringResource(R.string.cond_battery_level)} $op ${node.thresholdPercent}% (${batteryFilterLabel(node.chargingFilter)})"
-        }
-        is BatteryTemperatureCondition -> {
-            val op = opSymbol(node.operator)
-            "${stringResource(R.string.cond_battery_temp)} $op ${node.thresholdCelsius}°C (${batteryFilterLabel(node.chargingFilter)})"
-        }
+        is AirplaneModeCondition ->
+            stringResource(if (node.expectedOn) R.string.sum_airplane_on else R.string.sum_airplane_off)
+        is WifiStateCondition -> wifiSummary(node)
+        is CellularStateCondition -> cellularSummary(node)
+        is VolteStateCondition -> capabilitySummary("VoLTE", node.expectedActive, node.sim)
+        is VowifiStateCondition -> capabilitySummary("VoWiFi", node.expectedActive, node.sim)
+        is BatteryLevelCondition -> withCharging(
+            node.chargingFilter,
+            stringResource(
+                when {
+                    node.operator == ComparisonOperator.LTE -> R.string.sum_battery_lte
+                    // Nothing is above 100%.
+                    node.operator == ComparisonOperator.GTE && node.thresholdPercent < 100 -> R.string.sum_battery_gte
+                    else -> R.string.sum_battery_eq
+                },
+                "${node.thresholdPercent}%",
+            ),
+        )
+        is BatteryTemperatureCondition -> withCharging(
+            node.chargingFilter,
+            stringResource(
+                when (node.operator) {
+                    ComparisonOperator.LTE -> R.string.sum_temp_lte
+                    ComparisonOperator.GTE -> R.string.sum_temp_gte
+                    ComparisonOperator.EQ -> R.string.sum_temp_eq
+                },
+                "${node.thresholdCelsius}°C",
+            ),
+        )
         is ChargingStateCondition -> chargingTargetLabel(node.expected)
         is AppNotificationCondition -> {
-            val kw = if (node.includeKeywords.isNotEmpty()) " [${node.includeKeywords.joinToString(", ")}]" else ""
-            val pkg = node.packageName.ifBlank { "*" }
-            "${stringResource(R.string.cond_app_notification)}: $pkg$kw"
+            val app = if (node.packageName.isBlank()) stringResource(R.string.any_app) else appName(node.packageName)
+            val keywords = node.includeKeywords.joinToString(stringResource(R.string.list_separator))
+            if (keywords.isEmpty()) {
+                stringResource(R.string.sum_notification, app)
+            } else {
+                stringResource(R.string.sum_notification_keywords, app, keywords)
+            }
         }
         is BluetoothCondition -> {
-            val dev = if (node.deviceNameFilter.isNotBlank()) " (${node.deviceNameFilter})" else ""
-            "${stringResource(R.string.cond_bluetooth)}: ${bluetoothModeLabel(node.match)}$dev"
+            val device = node.deviceNameFilter.ifBlank { stringResource(R.string.bt_any_device) }
+            when (node.match) {
+                BluetoothMatchMode.CONNECTED -> stringResource(R.string.sum_bt_connected, device)
+                BluetoothMatchMode.DISCONNECTED -> stringResource(R.string.sum_bt_disconnected, device)
+                BluetoothMatchMode.ADAPTER_OFF -> stringResource(R.string.bt_off)
+            }
         }
-        is TimeWindowCondition -> {
-            val s = ScheduleEvaluator.formatMinutesOfDay(node.startMinutesOfDay)
-            val e = ScheduleEvaluator.formatMinutesOfDay(node.endMinutesOfDay)
-            "${stringResource(R.string.cond_time_window)}: $s–$e"
+        is TimeWindowCondition -> stringResource(
+            R.string.sum_time_window,
+            ScheduleEvaluator.formatMinutesOfDay(node.startMinutesOfDay),
+            ScheduleEvaluator.formatMinutesOfDay(node.endMinutesOfDay),
+        )
+    }
+
+    @Composable
+    private fun wifiSummary(node: WifiStateCondition): String = when (node.match) {
+        WifiMatchMode.ENABLED -> stringResource(R.string.sum_wifi_on)
+        WifiMatchMode.DISABLED -> stringResource(R.string.sum_wifi_off)
+        WifiMatchMode.CONNECTED ->
+            if (node.ssidFilter.isBlank()) {
+                stringResource(R.string.sum_wifi_connected)
+            } else {
+                stringResource(R.string.sum_wifi_connected_to, node.ssidFilter)
+            }
+        WifiMatchMode.DISCONNECTED ->
+            if (node.ssidFilter.isBlank()) {
+                stringResource(R.string.sum_wifi_disconnected)
+            } else {
+                stringResource(R.string.sum_wifi_disconnected_from, node.ssidFilter)
+            }
+    }
+
+    @Composable
+    private fun cellularSummary(node: CellularStateCondition): String {
+        val sim = simLabel(node.sim)
+        return when (node.match) {
+            CellularMatchMode.IN_SERVICE -> stringResource(R.string.sum_cell_in_service, sim)
+            CellularMatchMode.OUT_OF_SERVICE -> stringResource(R.string.sum_cell_out_of_service, sim)
+            CellularMatchMode.EMERGENCY_ONLY -> stringResource(R.string.sum_cell_emergency, sim)
+            CellularMatchMode.NO_SIGNAL -> stringResource(R.string.sum_cell_no_signal, sim)
+            CellularMatchMode.POWER_OFF -> stringResource(R.string.sum_cell_power_off, sim)
+            CellularMatchMode.UNAVAILABLE -> stringResource(R.string.sum_cell_unavailable, sim)
+            CellularMatchMode.SIGNAL_AT_LEAST ->
+                stringResource(R.string.sum_cell_signal_min, sim, "${node.minSignalBars}/4")
         }
     }
 
-    private fun opSymbol(op: ComparisonOperator): String = when (op) {
-        ComparisonOperator.LTE -> "<="
-        ComparisonOperator.GTE -> ">="
-        ComparisonOperator.EQ -> "=="
+    @Composable
+    private fun capabilitySummary(name: String, active: Boolean, sim: SimSelector): String =
+        stringResource(if (active) R.string.sum_cap_active else R.string.sum_cap_inactive, name, simLabel(sim))
+
+    @Composable
+    private fun withCharging(filter: BatteryChargingFilter, text: String): String = when (filter) {
+        BatteryChargingFilter.CHARGING -> stringResource(R.string.sum_while_charging, text)
+        BatteryChargingFilter.DISCHARGING -> stringResource(R.string.sum_while_unplugged, text)
+        BatteryChargingFilter.ANY -> text
     }
+
+    /** What the user will hear, such as "Sunrise · Until I stop it". */
+    @Composable
+    fun soundSummary(sound: SoundConfig): String =
+        if (sound.playbackMode == PlaybackMode.SILENT) {
+            playbackModeLabel(sound.playbackMode)
+        } else {
+            "${toneName(sound)} · ${playbackModeLabel(sound.playbackMode)}"
+        }
+
+    @Composable
+    fun toneName(sound: SoundConfig): String {
+        val chosen = if (sound.sourceType == SoundSourceType.CUSTOM_URI) {
+            sound.customDisplayName
+        } else {
+            sound.systemToneTitle.takeIf { sound.systemToneUri != null }
+        }
+        return chosen?.takeIf { it.isNotBlank() } ?: defaultToneLabel(sound.sourceType)
+    }
+
+    @Composable
+    private fun defaultToneLabel(source: SoundSourceType): String = when (source) {
+        SoundSourceType.DEFAULT_RINGTONE -> stringResource(R.string.sound_default_ringtone)
+        SoundSourceType.DEFAULT_ALARM -> stringResource(R.string.sound_default_alarm)
+        SoundSourceType.DEFAULT_NOTIFICATION -> stringResource(R.string.sound_default_notification)
+        SoundSourceType.CUSTOM_URI -> stringResource(R.string.sound_custom_file)
+    }
+
+    fun conditionIcon(node: ConditionNode): ImageVector = when (node) {
+        is AirplaneModeCondition -> Icons.Default.AirplanemodeActive
+        is WifiStateCondition -> Icons.Default.Wifi
+        is CellularStateCondition -> Icons.Default.SignalCellularAlt
+        is VolteStateCondition -> Icons.Default.PhoneInTalk
+        is VowifiStateCondition -> Icons.Default.WifiCalling3
+        is BatteryLevelCondition -> Icons.Default.BatteryStd
+        is BatteryTemperatureCondition -> Icons.Default.Thermostat
+        is ChargingStateCondition -> Icons.Default.Power
+        is AppNotificationCondition -> Icons.AutoMirrored.Filled.Chat
+        is BluetoothCondition -> Icons.Default.Bluetooth
+        is TimeWindowCondition -> Icons.Default.Schedule
+        is ConditionGroup -> node.children.firstOrNull()?.let { conditionIcon(it) } ?: Icons.Default.Notifications
+    }
+
+    fun appName(packageName: String): String = KNOWN_APPS[packageName] ?: packageName
+
+    /** Apps offered as one-tap choices, by package name. */
+    val KNOWN_APPS: Map<String, String> = linkedMapOf(
+        "com.whatsapp" to "WhatsApp",
+        "org.telegram.messenger" to "Telegram",
+        "com.google.android.apps.messaging" to "Messages",
+        "com.google.android.gm" to "Gmail",
+    )
 }

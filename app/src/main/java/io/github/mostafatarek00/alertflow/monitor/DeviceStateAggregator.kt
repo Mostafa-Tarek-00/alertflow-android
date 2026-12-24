@@ -36,6 +36,9 @@ class DeviceStateAggregator(
     val snapshot: StateFlow<DeviceSnapshot> = _snapshot.asStateFlow()
     val shizukuStatus: StateFlow<ShizukuStatus> = shizukuImsProbe.statusFlow
 
+    /** Known here before it reaches [snapshot], so an alert never starts ringing into a call. */
+    val isPhoneCallActive: StateFlow<Boolean> = telephonyMonitor.isPhoneCallActive
+
     private var started = false
     private var collectJob: Job? = null
     private var imsReprobeTriggerJob: Job? = null
@@ -110,6 +113,7 @@ class DeviceStateAggregator(
 
     fun refreshNow() {
         telephonyMonitor.refreshNow()
+        wifiMonitor.refreshNow()
         bluetoothMonitor.refreshNow()
     }
 

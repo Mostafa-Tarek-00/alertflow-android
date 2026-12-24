@@ -7,109 +7,158 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.mostafatarek00.alertflow.R
+import io.github.mostafatarek00.alertflow.domain.codec.RuleBundleCodec
+import io.github.mostafatarek00.alertflow.domain.engine.ScheduleEvaluator
 import io.github.mostafatarek00.alertflow.domain.engine.TemplateFormatter
 import io.github.mostafatarek00.alertflow.domain.model.DeviceSnapshot
 import io.github.mostafatarek00.alertflow.domain.model.Rule
-import io.github.mostafatarek00.alertflow.domain.model.RuleRole
 import io.github.mostafatarek00.alertflow.domain.model.SoundSourceType
+import io.github.mostafatarek00.alertflow.domain.plugin.RuleDraft
 import io.github.mostafatarek00.alertflow.helpers.RuleDisplayHelper
+import io.github.mostafatarek00.alertflow.ui.components.ConditionAccessActions
 import io.github.mostafatarek00.alertflow.ui.components.ConditionGroupEditor
 import io.github.mostafatarek00.alertflow.ui.components.ConfirmDialog
+import io.github.mostafatarek00.alertflow.ui.components.ExpandableCard
 import io.github.mostafatarek00.alertflow.ui.components.NotificationEditorSection
 import io.github.mostafatarek00.alertflow.ui.components.QuietHoursEditorSection
-import io.github.mostafatarek00.alertflow.ui.components.ReliabilityAndLinksSection
-import io.github.mostafatarek00.alertflow.ui.components.SectionTitle
+import io.github.mostafatarek00.alertflow.ui.components.SectionCard
 import io.github.mostafatarek00.alertflow.ui.components.SoundEditorSection
+import io.github.mostafatarek00.alertflow.ui.components.SoundPickerSheet
+import io.github.mostafatarek00.alertflow.ui.components.TimingAndLinksSection
+import io.github.mostafatarek00.alertflow.ui.components.ToggleRow
 import io.github.mostafatarek00.alertflow.utils.DocumentIoUtils
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+/** Keeps unsaved edits across rotation and process death. */
+val RuleDraftSaver: Saver<RuleDraft?, String> = Saver(
+    save = { draft -> draft?.let { RuleBundleCodec.json.encodeToString(RuleDraft.serializer(), it) }.orEmpty() },
+    restore = { raw ->
+        raw.takeIf { it.isNotEmpty() }?.let { RuleBundleCodec.json.decodeFromString(RuleDraft.serializer(), it) }
+    },
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RuleEditorScreen(
-    initialRule: Rule,
+    initialDraft: RuleDraft,
     allRules: List<Rule>,
     deviceSnapshot: DeviceSnapshot,
-    onSave: (Rule) -> Unit,
-    onTestRule: (Rule) -> Unit,
+    isTesting: Boolean,
+    snackbarHostState: SnackbarHostState,
+    access: ConditionAccessActions,
+    onSave: (List<Rule>) -> Unit,
+    onTest: (Rule) -> Unit,
+    onStopTest: () -> Unit,
     onCancel: () -> Unit,
-    onRequestLocationForSsid: () -> Unit,
-    onRequestBluetoothPermission: () -> Unit,
-    onOpenNotificationAccess: () -> Unit,
 ) {
     val context = LocalContext.current
-    var rule by remember(initialRule.id) { mutableStateOf(initialRule) }
-    var showDiscardDialog by remember { mutableStateOf(false) }
+    // A name that only repeats the conditions follows them instead of going stale after an edit.
+    val savedAutoName = RuleDisplayHelper.summarizeConditionTree(initialDraft.rule.conditionGroup)
+    val startDraft = remember(initialDraft) {
+        if (initialDraft.rule.name == savedAutoName) {
+            initialDraft.copy(rule = initialDraft.rule.copy(name = ""))
+        } else {
+            initialDraft
+        }
+    }
+    var savedDraft by rememberSaveable(initialDraft.rule.id, stateSaver = RuleDraftSaver) {
+        mutableStateOf<RuleDraft?>(startDraft)
+    }
+    val draft = savedDraft ?: startDraft
+    val rule = draft.rule
+    var showDiscardDialog by rememberSaveable { mutableStateOf(false) }
+    var showSoundPicker by rememberSaveable { mutableStateOf(false) }
 
-    val hasUnsavedChanges = rule != initialRule
-    val attemptBack = {
-        if (hasUnsavedChanges) showDiscardDialog = true else onCancel()
+    fun update(next: Rule) {
+        savedDraft = draft.copy(rule = next)
     }
 
+    fun leave() {
+        onStopTest()
+        onCancel()
+    }
+
+    val attemptBack = { if (draft != startDraft) showDiscardDialog = true else leave() }
     BackHandler(onBack = attemptBack)
 
-    val audioPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
-    ) { uri: Uri? ->
+    val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
             runCatching {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                )
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            val displayName = DocumentIoUtils.resolveDisplayName(context, uri)
-            rule = rule.copy(
-                sound = rule.sound.copy(
-                    sourceType = SoundSourceType.CUSTOM_URI,
-                    customUri = uri.toString(),
-                    customDisplayName = displayName,
+            update(
+                rule.copy(
+                    sound = rule.sound.copy(
+                        sourceType = SoundSourceType.CUSTOM_URI,
+                        customUri = uri.toString(),
+                        customDisplayName = DocumentIoUtils.resolveDisplayName(context, uri),
+                    ),
                 ),
             )
         }
     }
 
-    val canSave = rule.name.isNotBlank() && rule.conditionGroup.children.isNotEmpty()
-    val gsConnectPreview = remember(rule.notification, rule.name, deviceSnapshot) {
-        TemplateFormatter.format(rule, deviceSnapshot)
+    val autoName = RuleDisplayHelper.summarizeConditionTree(rule.conditionGroup)
+    val namedRule = rule.copy(name = rule.name.ifBlank { autoName })
+    // Alerts created together get their names from their own conditions.
+    val rulesToSave = draft.copy(rule = namedRule).rulesToSave().map { toSave ->
+        if (toSave.id == rule.id) {
+            toSave
+        } else {
+            toSave.copy(name = RuleDisplayHelper.summarizeConditionTree(toSave.conditionGroup))
+        }
     }
+    val preview = remember(namedRule, deviceSnapshot) { TemplateFormatter.format(namedRule, deviceSnapshot) }
+    val hasConditions = rule.conditionGroup.children.isNotEmpty()
 
     Scaffold(
+        modifier = Modifier.imePadding(),
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.editor_title)) },
+                title = {
+                    Text(stringResource(if (draft.isNew) R.string.editor_title_new else R.string.editor_title))
+                },
                 navigationIcon = {
                     IconButton(onClick = attemptBack) {
                         Icon(
@@ -118,17 +167,17 @@ fun RuleEditorScreen(
                         )
                     }
                 },
-                actions = {
-                    IconButton(onClick = { onTestRule(rule) }) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = stringResource(R.string.action_test))
-                    }
-                    TextButton(
-                        onClick = { onSave(rule) },
-                        enabled = canSave,
-                    ) {
-                        Icon(Icons.Default.Check, contentDescription = null)
-                        Text(stringResource(R.string.action_save))
-                    }
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        bottomBar = {
+            EditorActions(
+                isTesting = isTesting,
+                enabled = hasConditions,
+                onTest = { if (isTesting) onStopTest() else onTest(namedRule) },
+                onSave = {
+                    onStopTest()
+                    onSave(rulesToSave)
                 },
             )
         },
@@ -141,72 +190,103 @@ fun RuleEditorScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            SectionTitle(stringResource(R.string.editor_section_basics))
+            SectionCard(title = stringResource(R.string.editor_section_when), icon = Icons.Default.Visibility) {
+                ConditionGroupEditor(
+                    group = rule.conditionGroup,
+                    onChange = { savedDraft = draft.withConditions(it) },
+                    access = access,
+                    pickImmediately = draft.isNew,
+                )
+            }
+
+            if (draft.companions.isNotEmpty()) {
+                OutlinedCard {
+                    ToggleRow(
+                        title = stringResource(R.string.editor_companion_title),
+                        description = stringResource(R.string.editor_companion_hint),
+                        checked = draft.includeCompanions,
+                        onCheckedChange = { savedDraft = draft.copy(includeCompanions = it) },
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
+            }
+
+            SectionCard(
+                title = stringResource(R.string.editor_section_sound),
+                icon = Icons.AutoMirrored.Filled.VolumeUp,
+            ) {
+                SoundEditorSection(
+                    sound = rule.sound,
+                    onChange = { update(rule.copy(sound = it)) },
+                    onChooseTone = {
+                        onStopTest()
+                        showSoundPicker = true
+                    },
+                )
+            }
+
             OutlinedTextField(
                 value = rule.name,
-                onValueChange = { rule = rule.copy(name = it) },
+                onValueChange = { update(rule.copy(name = it)) },
                 label = { Text(stringResource(R.string.editor_rule_name)) },
-                isError = rule.name.isBlank(),
-                supportingText = if (rule.name.isBlank()) {
-                    { Text(stringResource(R.string.editor_rule_name_required), color = MaterialTheme.colorScheme.error) }
+                supportingText = if (rule.name.isBlank() && hasConditions) {
+                    { Text(stringResource(R.string.editor_rule_name_hint, autoName)) }
                 } else {
                     null
                 },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                RuleRole.entries.forEach { role ->
-                    FilterChip(
-                        selected = rule.role == role,
-                        onClick = { rule = rule.copy(role = role) },
-                        label = { Text(RuleDisplayHelper.roleLabel(role)) },
-                    )
-                }
+
+            ExpandableCard(
+                title = stringResource(R.string.editor_section_notification),
+                summary = if (rule.notification.enabled) preview.title else stringResource(R.string.toggle_state_off),
+                icon = Icons.Default.Notifications,
+            ) {
+                NotificationEditorSection(
+                    notification = rule.notification,
+                    preview = preview,
+                    onChange = { update(rule.copy(notification = it)) },
+                )
             }
 
-            HorizontalDivider()
-            SectionTitle(stringResource(R.string.editor_section_conditions))
-            ConditionGroupEditor(
-                group = rule.conditionGroup,
-                depth = 0,
-                onChange = { rule = rule.copy(conditionGroup = it) },
-                onRequestLocationForSsid = onRequestLocationForSsid,
-                onRequestBluetoothPermission = onRequestBluetoothPermission,
-                onOpenNotificationAccess = onOpenNotificationAccess,
-            )
+            ExpandableCard(
+                title = stringResource(R.string.editor_section_quiet_hours),
+                summary = if (rule.quietHours.enabled) {
+                    ScheduleEvaluator.formatMinutesOfDay(rule.quietHours.startMinutesOfDay) + " – " +
+                        ScheduleEvaluator.formatMinutesOfDay(rule.quietHours.endMinutesOfDay)
+                } else {
+                    stringResource(R.string.toggle_state_off)
+                },
+                icon = Icons.Default.Bedtime,
+            ) {
+                QuietHoursEditorSection(
+                    quietHours = rule.quietHours,
+                    onChange = { update(rule.copy(quietHours = it)) },
+                )
+            }
 
-            HorizontalDivider()
-            SoundEditorSection(
-                sound = rule.sound,
-                onChange = { rule = rule.copy(sound = it) },
-                onPickCustomAudio = { audioPicker.launch(arrayOf("audio/*")) },
-            )
-
-            HorizontalDivider()
-            NotificationEditorSection(
-                notification = rule.notification,
-                preview = gsConnectPreview,
-                onChange = { rule = rule.copy(notification = it) },
-            )
-
-            HorizontalDivider()
-            QuietHoursEditorSection(
-                quietHours = rule.quietHours,
-                onChange = { rule = rule.copy(quietHours = it) },
-            )
-
-            HorizontalDivider()
-            ReliabilityAndLinksSection(
-                delivery = rule.delivery,
-                linkedCancelRuleIds = rule.linkedCancelRuleIds,
-                candidateRules = allRules.filter { it.id != rule.id },
-                onDeliveryChange = { rule = rule.copy(delivery = it) },
-                onLinkedIdsChange = { rule = rule.copy(linkedCancelRuleIds = it) },
-            )
-
-            Spacer(modifier = Modifier.height(32.dp))
+            ExpandableCard(
+                title = stringResource(R.string.editor_section_timing),
+                summary = stringResource(R.string.editor_section_timing_hint),
+                icon = Icons.Default.Tune,
+            ) {
+                TimingAndLinksSection(
+                    rule = rule,
+                    otherRules = allRules.filter { it.id != rule.id },
+                    onChange = ::update,
+                )
+            }
         }
+    }
+
+    if (showSoundPicker) {
+        SoundPickerSheet(
+            sound = rule.sound,
+            onChange = { update(rule.copy(sound = it)) },
+            onPickFile = { audioPicker.launch(arrayOf("audio/*")) },
+            onDismiss = { showSoundPicker = false },
+        )
     }
 
     if (showDiscardDialog) {
@@ -217,9 +297,33 @@ fun RuleEditorScreen(
             isDestructive = true,
             onConfirm = {
                 showDiscardDialog = false
-                onCancel()
+                leave()
             },
             onDismiss = { showDiscardDialog = false },
         )
+    }
+}
+
+@Composable
+private fun EditorActions(isTesting: Boolean, enabled: Boolean, onTest: () -> Unit, onSave: () -> Unit) {
+    Surface(tonalElevation = 3.dp) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            OutlinedButton(onClick = onTest, enabled = enabled || isTesting, modifier = Modifier.weight(1f)) {
+                Icon(if (isTesting) Icons.Default.Stop else Icons.Default.PlayArrow, contentDescription = null)
+                Text(
+                    text = stringResource(if (isTesting) R.string.action_stop else R.string.action_test),
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
+            Button(onClick = onSave, enabled = enabled, modifier = Modifier.weight(1f)) {
+                Text(stringResource(R.string.action_save))
+            }
+        }
     }
 }

@@ -14,6 +14,16 @@ It monitors **Multi-SIM / eSIM Cellular Signal, VoLTE, VoWiFi (Wi-Fi Calling), W
 - **Zero `INTERNET` permission** in `AndroidManifest.xml`.
 - Zero analytics, zero ads, zero paywalls, zero cloud accounts.
 - All rules, settings, and event history stay strictly on your device (with portable JSON Export / Import).
+- Alerts are saved in two copies on the device. If one file is damaged, the other one is restored automatically.
+
+---
+
+## Creating an Alert
+
+1. Tap **New alert** and pick a common one (battery low, signal lost, important message...) or **Build your own**.
+2. Set your own limit. A battery alert works at any percentage: type it, drag it, or step it by one (19% instead of 20%, 75% instead of 80%).
+3. Choose the sound: any of the phone's own **ringtones**, **alarm sounds**, or **notification sounds**, or **your own audio file**. Tapping a sound plays it.
+4. Tap **Test** to hear and see the alert, then **Save**. An alert without a name is named after its conditions.
 
 ---
 
@@ -25,7 +35,7 @@ It monitors **Multi-SIM / eSIM Cellular Signal, VoLTE, VoWiFi (Wi-Fi Calling), W
   - **Cellular Signal:** In Service, Out of Service, Emergency Only, No Signal, Radio Off, Unavailable (any loss), or Minimum Signal Bars.
   - **VoLTE:** Active / Inactive (including combinations like *Cellular In Service AND VoLTE Inactive*, or *Cellular + VoLTE both unavailable*).
   - **Wi-Fi Calling (VoWiFi):** Active / Inactive (including *Cellular + VoLTE + VoWiFi all active*, *Cellular AND VoWiFi both unavailable*, or *Signal lost regardless of VoWiFi*).
-  - **Wi-Fi:** Enabled / Disabled / Connected / Disconnected (with strictly opt-in SSID filter).
+  - **Wi-Fi:** Enabled / Disabled / Connected / Disconnected (with a strictly opt-in network name filter, see [Optional Permissions](#optional-permissions)).
   - **Airplane Mode:** ON / OFF.
 - **Live Diagnostics Dashboard:** Displays real-time per-SIM service state, signal strength, Voice/Data RAT, VoLTE/VoWiFi status with explicit detection source & confidence, Wi-Fi, Airplane Mode, and Battery telemetry.
 
@@ -40,9 +50,9 @@ It monitors **Multi-SIM / eSIM Cellular Signal, VoLTE, VoWiFi (Wi-Fi Calling), W
 - **Quick Settings Tile:** One-tap tile in the Android notification shade to silence active alerts (even from the lock screen) or toggle background monitoring.
 
 ### 4. Flexible Audio, In-Call Guard, Lock-Screen Silencing & Linked Restore Rules
-- **Sound sources:** Default Ringtone (`TYPE_RINGTONE`), Default Alarm, Default Notification, or any local audio file (`ACTION_OPEN_DOCUMENT`).
+- **Sound sources:** Any ringtone, alarm sound, or notification sound that ships with the phone, the phone's current default for each, or any local audio file (`ACTION_OPEN_DOCUMENT`). If the chosen sound is later deleted, the phone default plays instead of nothing.
 - **Playback modes & protection:** Continuous Loop until Stopped (with **Max Ring Timeout** safety cap), Repeat N Times, Play Once, or Silent, plus optional **Gradual Volume Ramp (Crescendo)** and **Force Loudspeaker Routing**.
-- **In-Call Guard:** Automatically mute audio or switch to gentle vibration when an active phone call (`CALL_STATE_OFFHOOK` / `RINGING`) is in progress.
+- **In-Call Guard:** A phone call silences a ringing alert, and the alert rings again a few seconds after the call ends. Alerts that start during a call wait for its end too. Each alert can also vibrate once during the call, or ring regardless. Requires the Phone permission; calls made inside other apps (VoIP) are not detected.
 - **Audio stream & safe volume restore:** Alarm (can bypass Silent / DND if opted in), Ringtone, or Media stream, with optional temporary volume override that automatically restores the original level (including crash recovery).
 - **Lock-screen friendly Stop (no unlock required):**
   - **Swipe-to-Stop (`deleteIntent`):** Swiping away the alert notification immediately silences any looping sound.
@@ -58,6 +68,18 @@ It monitors **Multi-SIM / eSIM Cellular Signal, VoLTE, VoWiFi (Wi-Fi Calling), W
 
 ---
 
+## Optional Permissions
+
+Each of these is requested only from the feature that needs it.
+
+| Permission | Needed for |
+|---|---|
+| Location, then "Allow all the time" (`ACCESS_FINE_LOCATION`, `ACCESS_BACKGROUND_LOCATION`) | Matching a Wi-Fi network **by name**. Android treats the name as location data and hides it from apps in the background otherwise. AlertFlow never reads your position. |
+| Notification access | Alerts for messages from other apps |
+| Nearby devices (`BLUETOOTH_CONNECT`) | Bluetooth alerts |
+
+---
+
 ## Android VoLTE / VoWiFi API Transparency
 
 Android restricts direct IMS registration callbacks (`ImsMmTelManager.registerImsRegistrationCallback`) and `NET_CAPABILITY_IMS` to privileged system or carrier apps. AlertFlow handles this honestly with two tiers:
@@ -65,7 +87,7 @@ Android restricts direct IMS registration callbacks (`ImsMmTelManager.registerIm
 | Tier | Permissions Required | What It Reads | Behavior When OEM Restricts IMS |
 |---|---|---|---|
 | **Tier 1: Standard Mode** *(Default)* | `READ_PHONE_STATE`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `POST_NOTIFICATIONS` | `ServiceState.getNetworkRegistrationInfoList()` (WLAN/IWLAN & PS voice entries on API 30+), `TelephonyManager.voiceNetworkType` / `dataNetworkType`, signal bars, and read-only setting hints | Explicitly reports **`UNKNOWN`** with source/confidence instead of guessing — avoiding false alarms |
-| **Tier 2: Enhanced IMS Mode** *(Optional)* | Optional local **Shizuku** (Wireless Debugging, zero root) | Live per-slot IMS registration via `dumpsys ims` over a lightweight Shizuku UserService | Reports exact **`EXACT_IMS`** VoLTE (`WWAN`) and VoWiFi (`WLAN/IWLAN`) registration states |
+| **Tier 2: Enhanced IMS Mode** *(Optional)* | Optional local **Shizuku** (Wireless Debugging, zero root) | Live per-slot IMS registration via `dumpsys ims`, completed from `dumpsys telephony.registry` where the first is missing, over a lightweight Shizuku UserService | Reports exact **`EXACT_IMS`** VoLTE (`WWAN`) and VoWiFi (`WLAN/IWLAN`) registration states |
 
 ---
 
@@ -73,7 +95,8 @@ Android restricts direct IMS registration callbacks (`ImsMmTelManager.registerIm
 
 ```bash
 # Run pure-Kotlin JVM unit tests (rule evaluator, AND/OR logic, battery hysteresis,
-# state machine, Wi-Fi bounce re-notify, linked restore, Shizuku IMS parser, JSON codec):
+# state machine, Wi-Fi bounce re-notify, linked restore, timed wake-ups, alert drafts,
+# Shizuku IMS parser, JSON codec):
 ./gradlew testDebugUnitTest
 
 # Run Android Lint:

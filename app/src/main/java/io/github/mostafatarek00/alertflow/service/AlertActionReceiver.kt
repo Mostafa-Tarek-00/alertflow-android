@@ -7,7 +7,7 @@ import io.github.mostafatarek00.alertflow.AlertFlowApp
 
 /**
  * Handles lock-screen Swipe-to-Stop (`deleteIntent`) and `Stop` notification action buttons
- * without requiring the device to be unlocked.
+ * without requiring the device to be unlocked, and the alarms that wake the phone for timed rules.
  */
 class AlertActionReceiver : BroadcastReceiver() {
 
@@ -24,12 +24,14 @@ class AlertActionReceiver : BroadcastReceiver() {
                 }
             }
             ACTION_STOP_ALL -> app.coordinator.stopAllActiveAlerts()
+            ACTION_EVALUATE -> app.coordinator.onWakeupAlarm()
         }
     }
 
     companion object {
         const val ACTION_STOP_ALERT = "io.github.mostafatarek00.alertflow.action.STOP_ALERT"
         const val ACTION_STOP_ALL = "io.github.mostafatarek00.alertflow.action.STOP_ALL"
+        const val ACTION_EVALUATE = "io.github.mostafatarek00.alertflow.action.EVALUATE"
         const val EXTRA_RULE_ID = "extra_rule_id"
         const val EXTRA_NOTIFICATION_ID = "extra_notification_id"
 
@@ -39,5 +41,8 @@ class AlertActionReceiver : BroadcastReceiver() {
                 putExtra(EXTRA_RULE_ID, ruleId)
                 putExtra(EXTRA_NOTIFICATION_ID, notificationId)
             }
+
+        fun evaluateIntent(context: Context): Intent =
+            Intent(context, AlertActionReceiver::class.java).apply { action = ACTION_EVALUATE }
     }
 }

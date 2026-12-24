@@ -1,6 +1,7 @@
 package io.github.mostafatarek00.alertflow.domain.engine
 
 import java.util.Calendar
+import java.util.Locale
 import java.util.TimeZone
 
 /**
@@ -43,11 +44,43 @@ object ScheduleEvaluator {
         }
     }
 
+    /**
+     * Next moment the result of [isInsideWindow] can change, or null for a window that never closes.
+     */
+    fun nextBoundaryMs(
+        epochMs: Long,
+        startMinutesOfDay: Int,
+        endMinutesOfDay: Int,
+        daysOfWeek: Set<Int> = emptySet(),
+        timeZone: TimeZone = TimeZone.getDefault(),
+    ): Long? {
+        val start = startMinutesOfDay.coerceIn(0, 1439)
+        val end = endMinutesOfDay.coerceIn(0, 1439)
+        val boundaries = when {
+            start != end -> listOf(start, end)
+            daysOfWeek.isEmpty() -> return null
+            else -> listOf(0) // A whole-day window only changes at midnight.
+        }
+        return boundaries.minOf { nextOccurrenceMs(epochMs, it, timeZone) }
+    }
+
+    private fun nextOccurrenceMs(epochMs: Long, minuteOfDay: Int, timeZone: TimeZone): Long {
+        val cal = Calendar.getInstance(timeZone).apply {
+            timeInMillis = epochMs
+            set(Calendar.HOUR_OF_DAY, minuteOfDay / 60)
+            set(Calendar.MINUTE, minuteOfDay % 60)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        if (cal.timeInMillis <= epochMs) cal.add(Calendar.DAY_OF_YEAR, 1)
+        return cal.timeInMillis
+    }
+
     fun formatMinutesOfDay(minutes: Int): String {
         val clamped = minutes.coerceIn(0, 1439)
         val h = clamped / 60
         val m = clamped % 60
-        return "%02d:%02d".format(h, m)
+        return "%02d:%02d".format(Locale.US, h, m)
     }
 
     private fun calendarDayToIso(calendarDay: Int): Int = when (calendarDay) {

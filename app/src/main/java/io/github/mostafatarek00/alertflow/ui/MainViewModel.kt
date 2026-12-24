@@ -8,11 +8,11 @@ import androidx.lifecycle.viewModelScope
 import io.github.mostafatarek00.alertflow.AlertFlowApp
 import io.github.mostafatarek00.alertflow.R
 import io.github.mostafatarek00.alertflow.data.AppSettings
+import io.github.mostafatarek00.alertflow.data.RuleFileProblem
 import io.github.mostafatarek00.alertflow.domain.model.AlertEvent
 import io.github.mostafatarek00.alertflow.domain.model.DeviceSnapshot
 import io.github.mostafatarek00.alertflow.domain.model.Rule
 import io.github.mostafatarek00.alertflow.domain.model.RuleLifecyclePhase
-import io.github.mostafatarek00.alertflow.domain.plugin.RuleTemplate
 import io.github.mostafatarek00.alertflow.monitor.ShizukuStatus
 import io.github.mostafatarek00.alertflow.service.ActiveAlertInfo
 import io.github.mostafatarek00.alertflow.service.MonitoringService
@@ -29,9 +29,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val coordinator = app.coordinator
 
     val rules: StateFlow<List<Rule>> = app.ruleRepository.rules
+    val rulesFileProblem: StateFlow<RuleFileProblem?> = app.ruleRepository.fileProblem
     val rulePhases: StateFlow<Map<String, RuleLifecyclePhase>> = coordinator.rulePhases
     val deviceSnapshot: StateFlow<DeviceSnapshot> = coordinator.deviceSnapshot
     val activeAlerts: StateFlow<Map<String, ActiveAlertInfo>> = coordinator.activeAlerts
+    val playingRuleId: StateFlow<String?> = coordinator.playingRuleId
     val isMonitoringActive: StateFlow<Boolean> = coordinator.isMonitoringActive
     val events: StateFlow<List<AlertEvent>> = app.eventLogRepository.events
     val shizukuStatus: StateFlow<ShizukuStatus> = coordinator.shizukuStatus
@@ -67,8 +69,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun upsertRule(rule: Rule) {
-        viewModelScope.launch { app.ruleRepository.upsert(rule) }
+    fun saveRules(rules: List<Rule>) {
+        viewModelScope.launch { app.ruleRepository.upsert(rules) }
+    }
+
+    fun onRulesFileProblemShown() {
+        app.ruleRepository.onFileProblemShown()
     }
 
     fun deleteRule(ruleId: String) {
@@ -80,10 +86,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleRuleEnabled(ruleId: String, enabled: Boolean) {
         viewModelScope.launch { app.ruleRepository.setEnabled(ruleId, enabled) }
-    }
-
-    fun addTemplate(template: RuleTemplate) {
-        viewModelScope.launch { app.ruleRepository.addTemplate(template) }
     }
 
     fun testRule(rule: Rule) {

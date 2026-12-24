@@ -42,7 +42,23 @@ object SimMatcher {
         return resolveSims(selector, sims).firstOrNull() ?: sims.firstOrNull()
     }
 
-    private fun firstSimSelector(node: ConditionNode): SimSelector? = when (node) {
+    fun dependsOnSim(node: ConditionNode): Boolean = firstSimSelector(node) != null
+
+    /** Points every SIM condition in the tree at [selector]. */
+    fun withSim(group: ConditionGroup, selector: SimSelector): ConditionGroup =
+        group.copy(
+            children = group.children.map { child ->
+                when (child) {
+                    is ConditionGroup -> withSim(child, selector)
+                    is CellularStateCondition -> child.copy(sim = selector)
+                    is VolteStateCondition -> child.copy(sim = selector)
+                    is VowifiStateCondition -> child.copy(sim = selector)
+                    else -> child
+                }
+            },
+        )
+
+    fun firstSimSelector(node: ConditionNode): SimSelector? = when (node) {
         is CellularStateCondition -> node.sim
         is VolteStateCondition -> node.sim
         is VowifiStateCondition -> node.sim

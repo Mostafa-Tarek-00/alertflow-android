@@ -134,8 +134,29 @@ data class BatteryLevelCondition(
 ) : Condition {
     override val pluginId: String get() = PLUGIN_ID
 
+    /**
+     * Switches between "drops to" and "rises to". A charge limit is pointless while the battery
+     * drains, so values still at the usual setting for the old direction move to the new one.
+     */
+    fun withOperator(next: ComparisonOperator): BatteryLevelCondition {
+        val from = usualValues(operator)
+        val to = usualValues(next)
+        if (from == null || to == null) return copy(operator = next)
+        return copy(
+            operator = next,
+            thresholdPercent = if (thresholdPercent == from.first) to.first else thresholdPercent,
+            chargingFilter = if (chargingFilter == from.second) to.second else chargingFilter,
+        )
+    }
+
     companion object {
         const val PLUGIN_ID = "battery.level"
+
+        private fun usualValues(operator: ComparisonOperator): Pair<Int, BatteryChargingFilter>? = when (operator) {
+            ComparisonOperator.LTE -> 20 to BatteryChargingFilter.DISCHARGING
+            ComparisonOperator.GTE -> 80 to BatteryChargingFilter.CHARGING
+            ComparisonOperator.EQ -> null
+        }
     }
 }
 

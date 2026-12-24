@@ -79,10 +79,8 @@ object TemplateFormatter {
         node: ConditionNode,
         active: List<PostedNotificationSnapshot>,
     ): PostedNotificationSnapshot? = when (node) {
-        is AppNotificationCondition -> {
-            val pkg = node.packageName.trim().lowercase()
-            active.lastOrNull { pkg.isEmpty() || it.packageName.lowercase().contains(pkg) }
-        }
+        is AppNotificationCondition ->
+            active.filter { NotificationMatcher.matches(node, it) }.maxByOrNull { it.postedAtMs }
         is ConditionGroup -> node.children.firstNotNullOfOrNull { findMatchedNotification(it, active) }
         else -> null
     }

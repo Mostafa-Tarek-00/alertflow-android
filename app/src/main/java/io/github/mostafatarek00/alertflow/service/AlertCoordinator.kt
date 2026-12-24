@@ -1,7 +1,10 @@
 package io.github.mostafatarek00.alertflow.service
 
 import android.content.Context
+import android.os.SystemClock
+import io.github.mostafatarek00.alertflow.R
 import io.github.mostafatarek00.alertflow.audio.AlertAudioPlayer
+import io.github.mostafatarek00.alertflow.audio.CallGate
 import io.github.mostafatarek00.alertflow.audio.VibrationController
 import io.github.mostafatarek00.alertflow.audio.VolumeRestoreGuard
 import io.github.mostafatarek00.alertflow.data.AppSettingsRepository
@@ -10,6 +13,8 @@ import io.github.mostafatarek00.alertflow.data.RuleRepository
 import io.github.mostafatarek00.alertflow.domain.engine.EngineCommand
 import io.github.mostafatarek00.alertflow.domain.engine.RuleStateMachine
 import io.github.mostafatarek00.alertflow.domain.engine.TemplateFormatter
+import io.github.mostafatarek00.alertflow.domain.model.AlertEvent
+import io.github.mostafatarek00.alertflow.domain.model.AlertEventKind
 import io.github.mostafatarek00.alertflow.domain.model.DeviceSnapshot
 import io.github.mostafatarek00.alertflow.domain.model.Rule
 import io.github.mostafatarek00.alertflow.domain.model.RuleLifecyclePhase
@@ -52,10 +57,17 @@ class AlertCoordinator(
     val stateAggregator = DeviceStateAggregator(context, scope)
     val volumeRestoreGuard = VolumeRestoreGuard(context, settingsRepository)
     val vibrationController = VibrationController(context)
-    val audioPlayer = AlertAudioPlayer(context, scope, volumeRestoreGuard, vibrationController)
+    val audioPlayer = AlertAudioPlayer(
+        context = context,
+        scope = scope,
+        volumeRestoreGuard = volumeRestoreGuard,
+        vibrationController = vibrationController,
+        callGate = CallGate(stateAggregator.isPhoneCallActive),
+    )
     val notificationManager = AlertNotificationManager(context, scope)
 
     private val stateMachine = RuleStateMachine()
+    private val wakeups = EvaluationWakeups(context)
     private val evalMutex = Mutex()
 
     private var runtimeStates: Map<String, RuleRuntimeState> = emptyMap()
@@ -70,6 +82,9 @@ class AlertCoordinator(
 
     private val _activeAlerts = MutableStateFlow<Map<String, ActiveAlertInfo>>(emptyMap())
     val activeAlerts: StateFlow<Map<String, ActiveAlertInfo>> = _activeAlerts.asStateFlow()
+
+    /** The alert or test that is making sound right now. */
+    val playingRuleId: StateFlow<String?> = audioPlayer.playingRuleId
 
     private val _rulePhases = MutableStateFlow<Map<String, RuleLifecyclePhase>>(emptyMap())
     val rulePhases: StateFlow<Map<String, RuleLifecyclePhase>> = _rulePhases.asStateFlow()
@@ -124,6 +139,7 @@ class AlertCoordinator(
         evaluationJob = null
         wakeupJob?.cancel()
         wakeupJob = null
+        wakeups.cancel()
         stopAllActiveAlerts()
         runtimeStates = emptyMap()
         _rulePhases.value = emptyMap()
@@ -137,6 +153,7 @@ class AlertCoordinator(
             val formatted = TemplateFormatter.format(rule, snapshot)
             val testRuleId = "test-${rule.id}"
             val notifId = ++testNotifCounter
+            _activeAlerts.value[testRuleId]?.let { notificationManager.cancelNotification(it.notificationId) }
             if (rule.notification.enabled) {
                 notificationManager.postRuleAlert(
                     rule = rule.copy(id = testRuleId),
@@ -157,7 +174,11 @@ class AlertCoordinator(
                     isTest = true,
                 )
                 )
-            audioPlayer.startPlayback(testRuleId, rule.sound) {
+            audioPlayer.startPlayback(
+                ruleId = testRuleId,
+                config = rule.sound,
+                onSoundProblem = { recordSoundProblem(rule) },
+            ) {
                 if (!rule.notification.enabled) {
                     clearActiveAlertIfMatches(testRuleId, notifId)
                 }
@@ -228,6 +249,7 @@ class AlertCoordinator(
     private suspend fun runEvaluationStep(rules: List<Rule>, snapshot: DeviceSnapshot) {
         if (!_isMonitoringActive.value) return
         evalMutex.withLock {
+            wakeups.holdForEvaluation()
             val nowMs = System.currentTimeMillis()
             val step = stateMachine.evaluate(
                 rules = rules,
@@ -235,13 +257,14 @@ class AlertCoordinator(
                 previousSnapshot = previousSnapshot,
                 snapshot = snapshot,
                 nowMs = nowMs,
+                radioSettleUntilMs = nowMs + RADIO_SETTLE_AFTER_BOOT_MS - SystemClock.elapsedRealtime(),
             )
             runtimeStates = step.runtimeStates
             publishRulePhases()
             previousSnapshot = snapshot
 
             executeCommands(step.commands)
-            scheduleNextWakeup(step.nextWakeupAtMs, nowMs)
+            scheduleNextWakeup(step.nextWakeupAtMs, nowMs, justActed = step.commands.isNotEmpty())
         }
     }
 
@@ -269,27 +292,24 @@ class AlertCoordinator(
                             triggeredAtMs = System.currentTimeMillis(),
                         )
                         )
-                    // Wi-Fi reconnect re-notify refreshes the notification without restarting an already-running alarm loop.
-                    if (!cmd.isWifiRenotify) {
-                        when {
-                            cmd.vibrateOnly -> {
-                                audioPlayer.triggerVibrateOnly(cmd.rule.sound.vibration)
-                                if (!cmd.rule.notification.enabled) {
-                                    clearActiveAlertIfMatches(cmd.rule.id, cmd.notificationId)
-                                }
+                    // Wi-Fi reconnect re-notify and follow-up messages refresh the notification without
+                    // restarting an already-running alarm loop.
+                    val alreadyRinging = cmd.isFollowUp && audioPlayer.playingRuleId.value == cmd.rule.id
+                    if (!cmd.isWifiRenotify && !alreadyRinging) {
+                        val onSoundFinished = {
+                            if (!cmd.rule.notification.enabled) {
+                                clearActiveAlertIfMatches(cmd.rule.id, cmd.notificationId)
                             }
-                            cmd.suppressAudio -> {
-                                if (!cmd.rule.notification.enabled) {
-                                    clearActiveAlertIfMatches(cmd.rule.id, cmd.notificationId)
-                                }
-                            }
-                            else -> {
-                                audioPlayer.startPlayback(cmd.rule.id, cmd.rule.sound) {
-                                    if (!cmd.rule.notification.enabled) {
-                                        clearActiveAlertIfMatches(cmd.rule.id, cmd.notificationId)
-                                    }
-                                }
-                            }
+                        }
+                        if (cmd.suppressAudio) {
+                            onSoundFinished()
+                        } else {
+                            audioPlayer.startPlayback(
+                                ruleId = cmd.rule.id,
+                                config = cmd.rule.sound,
+                                onSoundProblem = { recordSoundProblem(cmd.rule) },
+                                onCompleted = onSoundFinished,
+                            )
                         }
                     }
                     AlertFlowTileService.requestRefresh(context)
@@ -315,18 +335,49 @@ class AlertCoordinator(
         }
     }
 
-    private fun scheduleNextWakeup(nextWakeupAtMs: Long?, nowMs: Long) {
+    private fun recordSoundProblem(rule: Rule) {
+        val nowMs = System.currentTimeMillis()
+        scope.launch {
+            eventLogRepository.append(
+                AlertEvent(
+                    id = "evt-$nowMs-sound",
+                    timestampMs = nowMs,
+                    ruleId = rule.id,
+                    ruleName = rule.name,
+                    kind = AlertEventKind.ERROR,
+                    detail = context.getString(R.string.event_sound_problem),
+                ),
+            )
+        }
+    }
+
+    /** The phone was woken for a timed check, such as the start of a time window. */
+    fun onWakeupAlarm() {
+        if (!_isMonitoringActive.value) return
+        wakeups.onAlarmFired()
+        scope.launch { evaluateNow() }
+    }
+
+    private suspend fun evaluateNow() {
+        runEvaluationStep(
+            rules = ruleRepository.rules.value,
+            snapshot = stateAggregator.snapshot.value,
+        )
+    }
+
+    private fun scheduleNextWakeup(nextWakeupAtMs: Long?, nowMs: Long, justActed: Boolean) {
         wakeupJob?.cancel()
-        if (nextWakeupAtMs == null || !_isMonitoringActive.value) return
+        if (!_isMonitoringActive.value) return
+        wakeups.schedule(nextWakeupAtMs, nowMs, keepAwake = justActed)
+        if (nextWakeupAtMs == null) return
         val delayMs = (nextWakeupAtMs - nowMs).coerceAtLeast(100L)
         wakeupJob = scope.launch {
             delay(delayMs)
-            if (_isMonitoringActive.value) {
-                runEvaluationStep(
-                    rules = ruleRepository.rules.value,
-                    snapshot = stateAggregator.snapshot.value,
-                )
-            }
+            evaluateNow()
         }
+    }
+
+    private companion object {
+        const val RADIO_SETTLE_AFTER_BOOT_MS = 90_000L
     }
 }

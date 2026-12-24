@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import io.github.mostafatarek00.alertflow.R
 import io.github.mostafatarek00.alertflow.domain.plugin.RuleTemplate
+import io.github.mostafatarek00.alertflow.domain.plugin.TemplateCategory
 
 /**
  * Maps pure-domain [RuleTemplate.templateId] keys to localized English/Arabic titles & descriptions.
@@ -40,5 +41,12 @@ object TemplateDisplayHelper {
         "vip-whatsapp-ring" -> stringResource(R.string.tpl_vip_app_desc)
         "bluetooth-disconnected" -> stringResource(R.string.tpl_bt_disc_desc)
         else -> template.description
+    }
+
+    @Composable
+    fun categoryTitle(category: TemplateCategory): String = when (category) {
+        TemplateCategory.BATTERY -> stringResource(R.string.category_battery)
+        TemplateCategory.NETWORK -> stringResource(R.string.category_network)
+        TemplateCategory.PHONE_AND_APPS -> stringResource(R.string.category_phone_apps)
     }
 }

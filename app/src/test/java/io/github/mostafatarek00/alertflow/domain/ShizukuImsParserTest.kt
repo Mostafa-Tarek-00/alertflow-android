@@ -51,4 +51,48 @@ class ShizukuImsParserTest {
         assertEquals(CapabilityState.INACTIVE, parsed[0]?.volte?.state)
         assertEquals(CapabilityState.INACTIVE, parsed[0]?.vowifi?.state)
     }
+
+    @Test
+    fun readsSlotHeadersWrittenWithASpace() {
+        val sampleDump = """
+            Phone Id=0
+              isVolteAvailable=true
+            Phone Id=1
+              isVolteAvailable=false
+              isWifiCallingAvailable=true
+        """.trimIndent()
+
+        val parsed = ShizukuImsParser.parseBySlot(sampleDump)
+        assertEquals(CapabilityState.ACTIVE, parsed[0]?.volte?.state)
+        assertEquals(CapabilityState.INACTIVE, parsed[1]?.volte?.state)
+        assertEquals(CapabilityState.ACTIVE, parsed[1]?.vowifi?.state)
+    }
+
+    @Test
+    fun registryFillsInWhatTheImsDumpDoesNotSay() {
+        val registry = """
+            Phone Id=0
+              mServiceState={mNetworkRegistrationInfos=[NetworkRegistrationInfo{ domain=PS transportType=WWAN registrationState=HOME accessNetworkTechnology=LTE}, NetworkRegistrationInfo{ domain=PS transportType=WLAN registrationState=HOME accessNetworkTechnology=IWLAN}]}
+            Phone Id=1
+              mServiceState={mNetworkRegistrationInfos=[NetworkRegistrationInfo{ domain=PS transportType=WWAN registrationState=HOME accessNetworkTechnology=LTE}, NetworkRegistrationInfo{ domain=PS transportType=WLAN registrationState=NOT_REG_OR_SEARCHING accessNetworkTechnology=IWLAN}]}
+        """.trimIndent()
+
+        val registryOnly = ShizukuImsParser.parseBySlot(registry)
+        assertEquals(CapabilityState.ACTIVE, registryOnly[0]?.vowifi?.state)
+        assertEquals(DetectionSource.SERVICE_STATE_IWLAN, registryOnly[0]?.vowifi?.source)
+        assertEquals(CapabilityState.INACTIVE, registryOnly[1]?.vowifi?.state)
+        assertEquals("The registry says nothing about VoLTE", CapabilityState.UNKNOWN, registryOnly[0]?.volte?.state)
+
+        val ims = "Phone Id=0\n  isVolteAvailable=true\n  isWifiCallingAvailable=false\n"
+        val both = ShizukuImsParser.parseBySlot(ims + ShizukuImsParser.SOURCE_SEPARATOR + "\n" + registry)
+        assertEquals(CapabilityState.ACTIVE, both[0]?.volte?.state)
+        assertEquals("The IMS dump is more exact", CapabilityState.INACTIVE, both[0]?.vowifi?.state)
+        assertEquals(CapabilityState.INACTIVE, both[1]?.vowifi?.state)
+    }
+
+    @Test
+    fun emptyDumpReportsNothing() {
+        assertTrue(ShizukuImsParser.parseBySlot("").isEmpty())
+        assertTrue(ShizukuImsParser.parseBySlot("\n${ShizukuImsParser.SOURCE_SEPARATOR}\n").isEmpty())
+    }
 }

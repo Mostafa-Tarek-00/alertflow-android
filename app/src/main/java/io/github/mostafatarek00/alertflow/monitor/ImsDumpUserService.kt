@@ -1,21 +1,22 @@
 package io.github.mostafatarek00.alertflow.monitor
 
-import java.util.concurrent.TimeUnit
+import io.github.mostafatarek00.alertflow.domain.engine.ShizukuImsParser
+import kotlin.concurrent.thread
 import kotlin.system.exitProcess
 
 /**
  * Lightweight Shizuku UserService executed under ADB shell UID when the user explicitly
- * enables optional Enhanced IMS Mode. Runs read-only `dumpsys ims` (with timeout guard
- * and `telephony.registry` fallback) to report exact VoLTE / VoWiFi registration status
- * without requiring root access.
+ * enables optional Enhanced IMS Mode. Runs read-only `dumpsys ims` and `dumpsys telephony.registry`
+ * to report VoLTE / VoWiFi registration status without requiring root access.
+ *
+ * Many devices no longer publish an `ims` service, so the registry is always read as well.
  */
 class ImsDumpUserService : IImsDumpService.Stub() {
 
-    override fun dumpImsAndTelephony(): String {
-        val imsDump = runDumpsys("ims")
-        if (imsDump.isNotBlank()) return imsDump
-        return runDumpsys("telephony.registry")
-    }
+    override fun dumpImsAndTelephony(): String =
+        listOf(runDumpsys("ims"), runDumpsys("telephony.registry"))
+            .filter { it.isNotBlank() }
+            .joinToString("\n${ShizukuImsParser.SOURCE_SEPARATOR}\n")
 
     override fun destroy() {
         exitProcess(0)
@@ -25,24 +26,30 @@ class ImsDumpUserService : IImsDumpService.Stub() {
         val process = ProcessBuilder("dumpsys", serviceName)
             .redirectErrorStream(true)
             .start()
-        val sb = StringBuilder()
-        process.inputStream.bufferedReader().use { reader ->
-            var lines = 0
-            while (lines < MAX_LINES) {
-                val line = reader.readLine() ?: break
-                sb.appendLine(line)
-                lines += 1
+        val output = StringBuffer()
+        // Read on a separate thread: a hung service would otherwise block this call forever.
+        val reader = thread(isDaemon = true) {
+            runCatching {
+                process.inputStream.bufferedReader().use { stream ->
+                    val chunk = CharArray(CHUNK_CHARS)
+                    while (output.length < MAX_CHARS) {
+                        val count = stream.read(chunk)
+                        if (count < 0) break
+                        output.append(chunk, 0, count)
+                    }
+                }
             }
         }
-        val exited = process.waitFor(PROCESS_TIMEOUT_SEC, TimeUnit.SECONDS)
-        if (!exited) {
-            process.destroyForcibly()
-        }
-        sb.toString()
+        reader.join(TIMEOUT_MS)
+        process.destroyForcibly()
+        output.toString().takeUnless { it.trimStart().startsWith(MISSING_SERVICE_PREFIX) }.orEmpty()
     }.getOrDefault("")
 
     private companion object {
-        const val MAX_LINES = 600
-        const val PROCESS_TIMEOUT_SEC = 3L
+        /** Both dumps together have to fit in one binder transaction. */
+        const val MAX_CHARS = 100_000
+        const val CHUNK_CHARS = 8_192
+        const val TIMEOUT_MS = 3_000L
+        const val MISSING_SERVICE_PREFIX = "Can't find service"
     }
 }

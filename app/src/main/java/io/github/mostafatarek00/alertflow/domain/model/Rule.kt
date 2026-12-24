@@ -33,6 +33,7 @@ enum class VibrationPattern {
     LONG_CONTINUOUS,
 }
 
+/** What an alert does during a phone call. The sound that a call holds back plays after it. */
 @Serializable
 enum class InCallAudioBehavior {
     MUTE_AUDIO,
@@ -61,6 +62,9 @@ data class SoundConfig(
     val sourceType: SoundSourceType = SoundSourceType.DEFAULT_RINGTONE,
     val customUri: String? = null,
     val customDisplayName: String? = null,
+    /** A specific phone tone inside the [sourceType] category; null plays the phone default. */
+    val systemToneUri: String? = null,
+    val systemToneTitle: String? = null,
     val playbackMode: PlaybackMode = PlaybackMode.LOOP_UNTIL_STOPPED,
     val repeatCount: Int = 3,
     val pauseBetweenPlaysSec: Int = 2,

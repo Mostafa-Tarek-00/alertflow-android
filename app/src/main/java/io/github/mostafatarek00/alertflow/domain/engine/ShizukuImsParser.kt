@@ -15,18 +15,41 @@ data class ParsedImsSlotState(
 /**
  * Pure Kotlin parser for `dumpsys ims` / `dumpsys telephony.registry` output collected via
  * optional Shizuku Enhanced IMS Mode. Handles AOSP and common multi-SIM vendor dump layouts.
+ *
+ * A dump may hold several sources separated by [SOURCE_SEPARATOR], most exact first. Later sources
+ * only fill in what earlier ones left unknown.
  */
 object ShizukuImsParser {
 
+    const val SOURCE_SEPARATOR = "=== next source ==="
+
     private val slotHeaderRegex = Regex(
-        pattern = """(?i)(?:phoneId|slotId|mPhoneId|ImsPhone|Slot)\s*[:=\[]\s*(\d+)""",
+        pattern = """(?i)(?:phone[ _]?id|slot[ _]?id|ImsPhone|Slot)\s*[:=\[]\s*(\d+)""",
     )
 
-    fun parseBySlot(rawDump: String): Map<Int, ParsedImsSlotState> {
-        if (rawDump.isBlank()) return emptyMap()
+    /** One entry of `ServiceState`, e.g. `NetworkRegistrationInfo{ domain=PS transportType=WLAN ... }`. */
+    private val registrationInfoRegex = Regex("""NetworkRegistrationInfo\s*\{[^}]*""")
 
-        val sections = splitBySlot(rawDump)
-        return sections.mapValues { (slot, text) -> parseSlotSection(slot, text) }
+    fun parseBySlot(rawDump: String): Map<Int, ParsedImsSlotState> {
+        val merged = LinkedHashMap<Int, ParsedImsSlotState>()
+        for (source in rawDump.split(SOURCE_SEPARATOR)) {
+            if (source.isBlank()) continue
+            for ((slot, text) in splitBySlot(source)) {
+                val parsed = parseSlotSection(slot, text)
+                merged[slot] = merged[slot]?.filledFrom(parsed) ?: parsed
+            }
+        }
+        return merged
+    }
+
+    private fun ParsedImsSlotState.filledFrom(other: ParsedImsSlotState): ParsedImsSlotState {
+        val useVolte = volte.state == CapabilityState.UNKNOWN && other.volte.state != CapabilityState.UNKNOWN
+        val useVowifi = vowifi.state == CapabilityState.UNKNOWN && other.vowifi.state != CapabilityState.UNKNOWN
+        return copy(
+            volte = if (useVolte) other.volte else volte,
+            vowifi = if (useVowifi) other.vowifi else vowifi,
+            summary = if (useVolte || useVowifi) other.summary else summary,
+        )
     }
 
     private fun splitBySlot(rawDump: String): Map<Int, String> {
@@ -57,7 +80,10 @@ object ShizukuImsParser {
             lower.contains("registrationtech=iwlan") ||
             lower.contains("regtech=iwlan") ||
             lower.contains("transport=wlan") ||
-            (lower.contains("registered") && lower.contains("iwlan") && !lower.contains("not_registered"))
+            lower.lineSequence().any {
+                it.contains("registered") && it.contains("iwlan") &&
+                    !it.contains("not_registered") && !it.contains("networkregistrationinfo")
+            }
 
         val regLteOrNr = lower.contains("imsregistrationtech=lte") ||
             lower.contains("imsregistrationtech=nr") ||
@@ -96,33 +122,47 @@ object ShizukuImsParser {
             notes.add("IMS unregistered")
         }
 
-        val volteReading = if (volteState != null) {
-            CapabilityReading(
-                state = volteState,
-                source = DetectionSource.EXACT_IMS,
-                confidence = DetectionConfidence.HIGH,
-                detail = if (volteState == CapabilityState.ACTIVE) "Shizuku IMS: VoLTE registered" else "Shizuku IMS: VoLTE inactive",
-            )
-        } else {
-            CapabilityReading.unavailable("No VoLTE state in IMS dump")
-        }
-
-        val vowifiReading = if (vowifiState != null) {
-            CapabilityReading(
-                state = vowifiState,
-                source = DetectionSource.EXACT_IMS,
-                confidence = DetectionConfidence.HIGH,
-                detail = if (vowifiState == CapabilityState.ACTIVE) "Shizuku IMS: VoWiFi registered" else "Shizuku IMS: VoWiFi inactive",
-            )
-        } else {
-            CapabilityReading.unavailable("No VoWiFi state in IMS dump")
+        // `telephony.registry` has no IMS flags, only which transport carries the packet service.
+        if (vowifiState == null) {
+            val wlanEntries = registrationInfoRegex.findAll(section)
+                .map { it.value.lowercase() }
+                .filter { it.contains("transporttype=wlan") }
+                .toList()
+            if (wlanEntries.isNotEmpty()) {
+                val registered = wlanEntries.any {
+                    it.contains("registrationstate=home") || it.contains("registrationstate=roaming")
+                }
+                return ParsedImsSlotState(
+                    slotIndex = slot,
+                    volte = readingOrUnknown(volteState, "VoLTE"),
+                    vowifi = CapabilityReading(
+                        state = if (registered) CapabilityState.ACTIVE else CapabilityState.INACTIVE,
+                        source = DetectionSource.SERVICE_STATE_IWLAN,
+                        confidence = DetectionConfidence.MEDIUM,
+                        detail = if (registered) "Shizuku registry: WLAN registered" else "Shizuku registry: WLAN not registered",
+                    ),
+                    summary = if (registered) "Registry WLAN registered" else "Registry WLAN not registered",
+                )
+            }
         }
 
         return ParsedImsSlotState(
             slotIndex = slot,
-            volte = volteReading,
-            vowifi = vowifiReading,
+            volte = readingOrUnknown(volteState, "VoLTE"),
+            vowifi = readingOrUnknown(vowifiState, "VoWiFi"),
             summary = notes.joinToString("; ").ifBlank { "Parsed IMS dump (slot $slot)" },
         )
     }
+
+    private fun readingOrUnknown(state: CapabilityState?, name: String): CapabilityReading =
+        if (state == null) {
+            CapabilityReading.unavailable("No $name state in IMS dump")
+        } else {
+            CapabilityReading(
+                state = state,
+                source = DetectionSource.EXACT_IMS,
+                confidence = DetectionConfidence.HIGH,
+                detail = "Shizuku IMS: $name ${if (state == CapabilityState.ACTIVE) "registered" else "inactive"}",
+            )
+        }
 }

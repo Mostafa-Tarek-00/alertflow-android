@@ -19,6 +19,13 @@ data class RuleRuntimeState(
     val pendingWifiRenotify: Boolean = false,
     val activeNotificationId: Int? = null,
     val batteryArmed: Map<Int, Boolean> = emptyMap(),
+    /** The conditions this state belongs to, so that editing a rule restarts it. */
+    val evaluatedConditions: ConditionGroup? = null,
+    /** Messages matched by the latest evaluation, and messages the user was already alerted about. */
+    val matchedMessageIds: Set<String> = emptySet(),
+    val handledMessageIds: Set<String> = emptySet(),
+    /** When a newer message may alert again after the cooldown. */
+    val followUpReadyAtMs: Long? = null,
 )
 
 @Serializable

@@ -3,6 +3,7 @@ package io.github.mostafatarek00.alertflow.service
 import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import androidx.core.app.NotificationCompat
 import io.github.mostafatarek00.alertflow.BuildConfig
 import io.github.mostafatarek00.alertflow.domain.model.PostedNotificationSnapshot
 import io.github.mostafatarek00.alertflow.monitor.NotificationObserverStore
@@ -59,6 +60,15 @@ class AlertFlowNotificationListenerService : NotificationListenerService() {
             title = title.take(200),
             body = text.take(500),
             postedAtMs = sbn.postTime,
+            messageTimestampMs = latestReceivedMessageMs(notif),
         )
     }
+
+    /** Chat apps re-post one notification per conversation, so the message time tells a new message apart. */
+    private fun latestReceivedMessageMs(notification: Notification): Long? = runCatching {
+        val style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(notification)
+        style?.messages
+            ?.lastOrNull { it.person != null && it.person?.name != style.user.name }
+            ?.timestamp
+    }.getOrNull()
 }

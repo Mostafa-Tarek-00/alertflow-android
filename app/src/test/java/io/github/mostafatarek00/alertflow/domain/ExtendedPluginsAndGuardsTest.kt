@@ -243,7 +243,7 @@ class ExtendedPluginsAndGuardsTest {
             .commands.filterIsInstance<EngineCommand.TriggerRule>().single()
         assertTrue(quietTrig.suppressAudio)
 
-        // 3. In-Call Guard: VIBRATE_ONLY during active phone call sets suppressAudio=true & vibrateOnly=true
+        // 3. A phone call does not take the sound away: the audio player holds it until the call ends
         val inCallRule = Rule(
             id = "incall-vib",
             name = "InCall Test",
@@ -255,8 +255,7 @@ class ExtendedPluginsAndGuardsTest {
         val callTrig = RuleStateMachine()
             .evaluate(listOf(inCallRule), emptyMap(), null, callSnap, dayMs, utc)
             .commands.filterIsInstance<EngineCommand.TriggerRule>().single()
-        assertTrue(callTrig.suppressAudio)
-        assertTrue(callTrig.vibrateOnly)
+        assertFalse(callTrig.suppressAudio)
     }
 
     @Test

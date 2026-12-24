@@ -2,8 +2,6 @@ package io.github.mostafatarek00.alertflow.ui.rules
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,28 +9,23 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.StopCircle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,34 +38,37 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.mostafatarek00.alertflow.R
 import io.github.mostafatarek00.alertflow.domain.model.Rule
 import io.github.mostafatarek00.alertflow.domain.model.RuleLifecyclePhase
-import io.github.mostafatarek00.alertflow.domain.model.RuleRole
-import io.github.mostafatarek00.alertflow.domain.plugin.RuleTemplate
 import io.github.mostafatarek00.alertflow.service.ActiveAlertInfo
+import io.github.mostafatarek00.alertflow.ui.components.ChoiceChips
 import io.github.mostafatarek00.alertflow.ui.components.ConfirmDialog
+import io.github.mostafatarek00.alertflow.ui.components.HintCard
 import io.github.mostafatarek00.alertflow.ui.components.RuleCard
-import io.github.mostafatarek00.alertflow.ui.components.TemplatesDialog
 
 private enum class RuleFilterMode {
     ALL,
-    ALERTS,
-    RESTORE,
     ENABLED,
     DISABLED,
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** Shorter lists are easier to scan than to search. */
+private const val SEARCH_MIN_RULES = 6
+
+/** The list of alerts. The button that adds one floats over it, so the list ends with free space. */
 @Composable
 fun RulesScreen(
     rules: List<Rule>,
     rulePhases: Map<String, RuleLifecyclePhase>,
     isMonitoringActive: Boolean,
+    isSetupIncomplete: Boolean,
     activeAlerts: Map<String, ActiveAlertInfo>,
     onToggleMonitoring: (Boolean) -> Unit,
-    onCreateRule: () -> Unit,
+    onOpenSetup: () -> Unit,
+    onNewAlert: () -> Unit,
     onEditRule: (Rule) -> Unit,
     onDuplicateRule: (Rule) -> Unit,
     onDeleteRule: (String) -> Unit,
@@ -80,168 +76,85 @@ fun RulesScreen(
     onTestRule: (Rule) -> Unit,
     onStopAlert: (String) -> Unit,
     onStopAllAlerts: () -> Unit,
-    onAddTemplate: (RuleTemplate) -> Unit,
 ) {
-    var showTemplatesDialog by remember { mutableStateOf(false) }
     var rulePendingDelete by remember { mutableStateOf<Rule?>(null) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var filterMode by rememberSaveable { mutableStateOf(RuleFilterMode.ALL) }
 
-    val filteredRules = remember(rules, searchQuery, filterMode) {
-        val q = searchQuery.trim()
-        rules.filter { rule ->
-            val matchesRole = when (filterMode) {
-                RuleFilterMode.ALL -> true
-                RuleFilterMode.ALERTS -> rule.role == RuleRole.ALERT
-                RuleFilterMode.RESTORE -> rule.role == RuleRole.RESTORE
-                RuleFilterMode.ENABLED -> rule.enabled
-                RuleFilterMode.DISABLED -> !rule.enabled
-            }
-            val matchesText = q.isEmpty() ||
-                rule.name.contains(q, ignoreCase = true) ||
-                rule.notification.titleTemplate.contains(q, ignoreCase = true)
-            matchesRole && matchesText
-        }
+    val canSearch = rules.size >= SEARCH_MIN_RULES
+    val visibleRules = remember(rules, canSearch, searchQuery, filterMode) {
+        if (canSearch) rules.filter { it.matches(searchQuery.trim(), filterMode) } else rules
     }
 
-    Scaffold(
-        floatingActionButton = {
-            FloatingActionButton(onClick = onCreateRule) {
-                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.rules_new))
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (activeAlerts.isNotEmpty()) {
+            item(key = "active-alerts-banner") {
+                ActiveAlertsBanner(activeAlerts = activeAlerts, onStopAll = onStopAllAlerts)
             }
-        },
-    ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            if (activeAlerts.isNotEmpty()) {
-                item(key = "active-alerts-banner") {
-                    ActiveAlertsBanner(activeAlerts = activeAlerts, onStopAll = onStopAllAlerts)
-                }
-            }
-
-            item(key = "monitor-card") {
-                MonitoringToggleCard(isMonitoringActive = isMonitoringActive, onToggle = onToggleMonitoring)
-            }
-
-            item(key = "templates-row") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(R.string.rules_header_count, rules.size),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    OutlinedButton(onClick = { showTemplatesDialog = true }) {
-                        Icon(Icons.Default.AutoAwesome, contentDescription = null)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(stringResource(R.string.rules_templates))
-                    }
-                }
-            }
-
-            if (rules.size >= 2) {
-                item(key = "search-filter") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            placeholder = { Text(stringResource(R.string.rules_search_hint)) },
-                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                            trailingIcon = if (searchQuery.isNotEmpty()) {
-                                {
-                                    IconButton(onClick = { searchQuery = "" }) {
-                                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_clear))
-                                    }
-                                }
-                            } else {
-                                null
-                            },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            RuleFilterMode.entries.forEach { mode ->
-                                FilterChip(
-                                    selected = filterMode == mode,
-                                    onClick = { filterMode = mode },
-                                    label = { Text(filterModeLabel(mode)) },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (rules.isEmpty()) {
-                item(key = "empty-rules") {
-                    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(
-                            modifier = Modifier.padding(20.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.rules_empty_title),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                text = stringResource(R.string.rules_empty_desc),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            OutlinedButton(onClick = { showTemplatesDialog = true }) {
-                                Text(stringResource(R.string.rules_browse_templates))
-                            }
-                        }
-                    }
-                }
-            } else if (filteredRules.isEmpty()) {
-                item(key = "no-filter-matches") {
-                    Text(
-                        text = stringResource(R.string.rules_no_matches),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            } else {
-                items(filteredRules, key = { it.id }) { rule ->
-                    RuleCard(
-                        rule = rule,
-                        phase = if (isMonitoringActive) rulePhases[rule.id] ?: RuleLifecyclePhase.IDLE else null,
-                        isRinging = activeAlerts.containsKey(rule.id) || activeAlerts.containsKey("test-${rule.id}"),
-                        onToggle = { onToggleRule(rule.id, it) },
-                        onEdit = { onEditRule(rule) },
-                        onDuplicate = { onDuplicateRule(rule) },
-                        onRequestDelete = { rulePendingDelete = rule },
-                        onTest = { onTestRule(rule) },
-                        onStop = {
-                            onStopAlert(rule.id)
-                            onStopAlert("test-${rule.id}")
-                        },
-                    )
-                }
-            }
-
-            item { Spacer(modifier = Modifier.height(72.dp)) }
         }
-    }
 
-    if (showTemplatesDialog) {
-        TemplatesDialog(
-            onDismiss = { showTemplatesDialog = false },
-            onSelect = { tpl ->
-                onAddTemplate(tpl)
-                showTemplatesDialog = false
-            },
-        )
+        if (rules.isEmpty()) {
+            item(key = "empty-rules") { EmptyRulesCard(onNewAlert) }
+            return@LazyColumn
+        }
+
+        item(key = "monitor-card") {
+            MonitoringToggleCard(isMonitoringActive = isMonitoringActive, onToggle = onToggleMonitoring)
+        }
+
+        if (isSetupIncomplete) {
+            item(key = "setup-hint") {
+                HintCard(
+                    text = stringResource(R.string.rules_setup_needed),
+                    actionLabel = stringResource(R.string.diag_open_setup),
+                    onAction = onOpenSetup,
+                )
+            }
+        }
+
+        if (canSearch) {
+            item(key = "search-filter") {
+                Column {
+                    SearchField(query = searchQuery, onChange = { searchQuery = it })
+                    ChoiceChips(
+                        options = RuleFilterMode.entries,
+                        selected = filterMode,
+                        onSelect = { filterMode = it },
+                        label = { filterModeLabel(it) },
+                    )
+                }
+            }
+        }
+
+        if (visibleRules.isEmpty()) {
+            item(key = "no-filter-matches") {
+                Text(
+                    text = stringResource(R.string.rules_no_matches),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        items(visibleRules, key = { it.id }) { rule ->
+            RuleCard(
+                rule = rule,
+                phase = rulePhases[rule.id]?.takeIf { isMonitoringActive } ?: RuleLifecyclePhase.IDLE,
+                isRinging = activeAlerts.containsKey(rule.id) || activeAlerts.containsKey("test-${rule.id}"),
+                onToggle = { onToggleRule(rule.id, it) },
+                onEdit = { onEditRule(rule) },
+                onDuplicate = { onDuplicateRule(rule) },
+                onRequestDelete = { rulePendingDelete = rule },
+                onTest = { onTestRule(rule) },
+                onStop = {
+                    onStopAlert(rule.id)
+                    onStopAlert("test-${rule.id}")
+                },
+            )
+        }
     }
 
     rulePendingDelete?.let { target ->
@@ -259,13 +172,73 @@ fun RulesScreen(
     }
 }
 
+private fun Rule.matches(query: String, mode: RuleFilterMode): Boolean {
+    val matchesMode = when (mode) {
+        RuleFilterMode.ALL -> true
+        RuleFilterMode.ENABLED -> enabled
+        RuleFilterMode.DISABLED -> !enabled
+    }
+    return matchesMode &&
+        (name.contains(query, ignoreCase = true) || notification.titleTemplate.contains(query, ignoreCase = true))
+}
+
 @Composable
 private fun filterModeLabel(mode: RuleFilterMode): String = when (mode) {
     RuleFilterMode.ALL -> stringResource(R.string.filter_all)
-    RuleFilterMode.ALERTS -> stringResource(R.string.role_alert)
-    RuleFilterMode.RESTORE -> stringResource(R.string.role_restore)
     RuleFilterMode.ENABLED -> stringResource(R.string.filter_enabled)
     RuleFilterMode.DISABLED -> stringResource(R.string.filter_disabled)
+}
+
+@Composable
+private fun SearchField(query: String, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = query,
+        onValueChange = onChange,
+        placeholder = { Text(stringResource(R.string.rules_search_hint)) },
+        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+        trailingIcon = if (query.isNotEmpty()) {
+            {
+                IconButton(onClick = { onChange("") }) {
+                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_clear))
+                }
+            }
+        } else {
+            null
+        },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun EmptyRulesCard(onNewAlert: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 48.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(
+            imageVector = Icons.Default.NotificationsActive,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(56.dp),
+        )
+        Text(
+            text = stringResource(R.string.rules_empty_title),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            text = stringResource(R.string.rules_empty_desc),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        Button(onClick = onNewAlert) { Text(stringResource(R.string.rules_new)) }
+    }
 }
 
 @Composable

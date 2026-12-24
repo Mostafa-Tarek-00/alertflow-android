@@ -27,8 +27,15 @@ import io.github.mostafatarek00.alertflow.domain.model.VibrationPattern
 import io.github.mostafatarek00.alertflow.domain.model.VolteStateCondition
 import io.github.mostafatarek00.alertflow.domain.model.VowifiStateCondition
 
+enum class TemplateCategory {
+    BATTERY,
+    NETWORK,
+    PHONE_AND_APPS,
+}
+
 data class RuleTemplate(
     val templateId: String,
+    val category: TemplateCategory,
     val title: String,
     val description: String,
     val rules: List<Rule>,
@@ -40,15 +47,15 @@ object BuiltinTemplates {
     const val TEMPLATE_SIM1_SIGNAL_RESTORED_ID = "tpl-sim1-signal-restored"
 
     fun allTemplates(): List<RuleTemplate> = listOf(
-        sim1SignalPairTemplate(),
-        sim1CellularAndVowifiLostTemplate(),
-        sim1VolteDropWhileInServiceTemplate(),
-        sim1FullConnectivityReadyTemplate(),
-        sim2OrEsimSignalLostTemplate(),
         batteryLowTemplate(),
         batteryCharged80Template(),
         batteryFull100Template(),
         batteryOverheatingTemplate(),
+        sim1SignalPairTemplate(),
+        sim2OrEsimSignalLostTemplate(),
+        sim1CellularAndVowifiLostTemplate(),
+        sim1VolteDropWhileInServiceTemplate(),
+        sim1FullConnectivityReadyTemplate(),
         vipAppNotificationTemplate(),
         bluetoothDisconnectTemplate(),
     )
@@ -135,6 +142,7 @@ object BuiltinTemplates {
 
         return RuleTemplate(
             templateId = "pair-sim1-signal",
+            category = TemplateCategory.NETWORK,
             title = "SIM 1 Signal Lost + Auto-Restore Pair",
             description = "Rings continuously on SIM 1 outage or Airplane Mode, re-notifies once Wi-Fi reconnects, and auto-stops with 3 chimes when service returns.",
             rules = listOf(alertRule, restoreRule),
@@ -143,6 +151,7 @@ object BuiltinTemplates {
 
     fun sim1CellularAndVowifiLostTemplate(): RuleTemplate = RuleTemplate(
         templateId = "sim1-cell-and-vowifi-lost",
+        category = TemplateCategory.NETWORK,
         title = "SIM 1 Cellular & VoWiFi Both Unavailable",
         description = "Alerts only when BOTH cellular signal AND Wi-Fi Calling (VoWiFi) are unavailable on SIM 1.",
         rules = listOf(
@@ -174,6 +183,7 @@ object BuiltinTemplates {
 
     fun sim1VolteDropWhileInServiceTemplate(): RuleTemplate = RuleTemplate(
         templateId = "sim1-volte-inactive",
+        category = TemplateCategory.NETWORK,
         title = "SIM 1 VoLTE Dropped While In Service",
         description = "Notifies when SIM 1 has cellular signal but VoLTE drops to legacy voice.",
         rules = listOf(
@@ -212,6 +222,7 @@ object BuiltinTemplates {
 
     fun sim1FullConnectivityReadyTemplate(): RuleTemplate = RuleTemplate(
         templateId = "sim1-all-three-active",
+        category = TemplateCategory.NETWORK,
         title = "SIM 1 Full Voice Ready (Cellular + VoLTE + VoWiFi)",
         description = "Compound rule matching when Cellular, VoLTE, and VoWiFi are all active together.",
         rules = listOf(
@@ -243,6 +254,7 @@ object BuiltinTemplates {
 
     fun sim2OrEsimSignalLostTemplate(): RuleTemplate = RuleTemplate(
         templateId = "sim2-signal-lost",
+        category = TemplateCategory.NETWORK,
         title = "SIM 2 / eSIM Signal Lost",
         description = "Alerts when SIM 2 (or eSIM) loses cellular signal.",
         rules = listOf(
@@ -269,12 +281,13 @@ object BuiltinTemplates {
 
     fun batteryLowTemplate(): RuleTemplate = RuleTemplate(
         templateId = "battery-low-20",
+        category = TemplateCategory.BATTERY,
         title = "Battery Low (<= 20% Discharging)",
         description = "Plays a chime once when battery drops to 20% while discharging, with 2% hysteresis.",
         rules = listOf(
             Rule(
                 id = "tpl-battery-low-20",
-                name = "Battery Low (20%)",
+                name = "Battery Low",
                 role = RuleRole.ALERT,
                 conditionGroup = ConditionGroup(
                     operator = LogicalOperator.AND,
@@ -313,12 +326,13 @@ object BuiltinTemplates {
 
     fun batteryCharged80Template(): RuleTemplate = RuleTemplate(
         templateId = "battery-charged-80",
+        category = TemplateCategory.BATTERY,
         title = "Battery Charged (>= 80% Charging)",
         description = "Notifies once at 80% while charging to help protect battery health.",
         rules = listOf(
             Rule(
                 id = "tpl-battery-80",
-                name = "Battery Reached 80%",
+                name = "Battery Charged",
                 role = RuleRole.ALERT,
                 conditionGroup = ConditionGroup(
                     operator = LogicalOperator.AND,
@@ -355,12 +369,13 @@ object BuiltinTemplates {
 
     fun batteryFull100Template(): RuleTemplate = RuleTemplate(
         templateId = "battery-full-100",
+        category = TemplateCategory.BATTERY,
         title = "Battery Full (100% Charging)",
         description = "Alerts when battery reaches 100% while plugged in.",
         rules = listOf(
             Rule(
                 id = "tpl-battery-100",
-                name = "Battery Full (100%)",
+                name = "Battery Full",
                 role = RuleRole.ALERT,
                 conditionGroup = ConditionGroup(
                     operator = LogicalOperator.AND,
@@ -399,12 +414,13 @@ object BuiltinTemplates {
 
     fun batteryOverheatingTemplate(): RuleTemplate = RuleTemplate(
         templateId = "battery-overheat-42",
+        category = TemplateCategory.BATTERY,
         title = "Battery Overheating (>= 42°C)",
         description = "Alerts if battery temperature reaches 42°C while charging, with 2°C hysteresis.",
         rules = listOf(
             Rule(
                 id = "tpl-battery-temp-42",
-                name = "Battery Overheating (42°C)",
+                name = "Battery Overheating",
                 role = RuleRole.ALERT,
                 conditionGroup = ConditionGroup(
                     operator = LogicalOperator.AND,
@@ -443,6 +459,7 @@ object BuiltinTemplates {
 
     fun vipAppNotificationTemplate(): RuleTemplate = RuleTemplate(
         templateId = "vip-whatsapp-ring",
+        category = TemplateCategory.PHONE_AND_APPS,
         title = "VIP App Message Alert (WhatsApp)",
         description = "Rings continuously on notifications from VIP contacts or keywords (requires optional Notification Access).",
         rules = listOf(
@@ -488,6 +505,7 @@ object BuiltinTemplates {
 
     fun bluetoothDisconnectTemplate(): RuleTemplate = RuleTemplate(
         templateId = "bluetooth-disconnected",
+        category = TemplateCategory.PHONE_AND_APPS,
         title = "Bluetooth Device Disconnected",
         description = "Notifies when a Bluetooth wearable, headset, or car disconnects (requires optional Bluetooth permission).",
         rules = listOf(

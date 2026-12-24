@@ -98,10 +98,8 @@ object RuleBundleCodec {
     fun encodeRulesList(rules: List<Rule>): String =
         json.encodeToString(rules.take(MAX_RULES_PER_BUNDLE).map { sanitizeRule(it) })
 
-    fun decodeRulesList(rawJson: String): List<Rule> {
-        if (rawJson.isBlank()) return emptyList()
-        return runCatching { importBundle(rawJson) }.getOrDefault(emptyList())
-    }
+    /** Null when the text is damaged, which is not the same as a saved list without rules. */
+    fun decodeRulesOrNull(rawJson: String): List<Rule>? = runCatching { importBundle(rawJson) }.getOrNull()
 
     fun sanitizeRule(rule: Rule): Rule {
         val cleanId = rule.id.trim().take(64).ifEmpty { "rule-${UUID.randomUUID().toString().take(8)}" }
@@ -122,6 +120,8 @@ object RuleBundleCodec {
                 sourceType = safeSourceType,
                 customUri = safeCustomUri,
                 customDisplayName = rule.sound.customDisplayName?.trim()?.take(MAX_NAME_LEN),
+                systemToneUri = sanitizeAudioUri(rule.sound.systemToneUri),
+                systemToneTitle = rule.sound.systemToneTitle?.trim()?.take(MAX_NAME_LEN),
                 repeatCount = rule.sound.repeatCount.coerceIn(1, 20),
                 pauseBetweenPlaysSec = rule.sound.pauseBetweenPlaysSec.coerceIn(0, 30),
                 overrideVolumePercent = rule.sound.overrideVolumePercent?.coerceIn(5, 100),

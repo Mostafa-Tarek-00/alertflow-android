@@ -1,7 +1,9 @@
 package io.github.mostafatarek00.alertflow.audio
 
 import android.content.Context
+import android.media.AudioAttributes
 import android.os.Build
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -15,6 +17,11 @@ class VibrationController(context: Context) {
         @Suppress("DEPRECATION")
         context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
     }
+
+    private val alarmAudioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_ALARM)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+        .build()
 
     fun start(pattern: VibrationPattern, repeat: Boolean) {
         val vib = vibrator ?: return
@@ -32,7 +39,13 @@ class VibrationController(context: Context) {
         val repeatIndex = if (repeat) 0 else -1
         runCatching {
             val effect = VibrationEffect.createWaveform(timings, repeatIndex)
-            vib.vibrate(effect)
+            // Vibration without a stated purpose is dropped in Battery Saver, when low-battery alerts matter most.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                vib.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM))
+            } else {
+                @Suppress("DEPRECATION")
+                vib.vibrate(effect, alarmAudioAttributes)
+            }
         }
     }
 
